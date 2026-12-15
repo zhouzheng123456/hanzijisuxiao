@@ -41,11 +41,12 @@ DB_PASSWORD=你的MySQL密码 mvn spring-boot:run
 | POST /api/game/progress | 保存关卡进度 |
 | POST /api/game/score | 提交成绩 |
 | GET /api/game/rank?mode=SPRINT | 排行榜 |
-| GET /api/game/figures?dynasty=唐 | 历史人物图鉴（不传 dynasty 返回全部 986 人） |
+| GET /api/game/figures?dynasty=唐 | 历史人物（不传 dynasty 返回全部 986 人） |
 | GET /api/game/figures/dynasties | 19 个朝代分区及人数 |
 | POST /api/game/figures/collect | 收集人物 {openid, figureId} |
 | GET /api/game/figures/collected?openid= | 我的已收集人物 |
 | /api/admin/** | 后台 CRUD（需 X-Admin-Token 请求头） |
+| GET/POST/PUT/DELETE /api/admin/figures | 后台历史人物管理（分页、朝代筛选、关键词搜索） |
 
 ## 上线前必改
 - `minigame/project.config.json` 的 appid

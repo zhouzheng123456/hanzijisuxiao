@@ -6,6 +6,7 @@
     <div class="stat"><div class="v">{{ d.idioms ?? '-' }}</div><div class="l">成语</div></div>
     <div class="stat"><div class="v">{{ d.poems ?? '-' }}</div><div class="l">诗词联数</div></div>
     <div class="stat"><div class="v">{{ d.levels ?? '-' }}</div><div class="l">关卡</div></div>
+    <div class="stat"><div class="v">{{ d.figures ?? '-' }}</div><div class="l">历史人物</div></div>
     <div class="stat"><div class="v">{{ d.scores ?? '-' }}</div><div class="l">成绩记录</div></div>
   </div>
   <div class="card" style="margin-top:18px;line-height:1.9;color:#6b5a43">

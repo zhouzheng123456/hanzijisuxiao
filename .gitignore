@@ -12,3 +12,4 @@ start-local.bat
 .DS_Store
 .idea/
 *.iml
+minigame/project.private.config.json

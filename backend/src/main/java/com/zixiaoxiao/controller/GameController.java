@@ -1,5 +1,6 @@
 package com.zixiaoxiao.controller;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zixiaoxiao.dto.ApiResult;
 import com.zixiaoxiao.entity.*;
 import com.zixiaoxiao.repository.*;
@@ -41,15 +42,23 @@ public class GameController {
     @PostMapping("/auth/wx-login")
     public ApiResult<Map<String, String>> wxLogin(@RequestBody Map<String, String> body) {
         String code = body.getOrDefault("code", "");
-        if (appid == null || appid.isBlank()) {
+        if (appid == null || appid.isBlank() || secret == null || secret.isBlank()) {
             return ApiResult.ok(Map.of("openid", "dev-" + Math.abs(code.hashCode()), "mode", "dev"));
         }
         String url = "https://api.weixin.qq.com/sns/jscode2session?appid=" + appid
                 + "&secret=" + secret + "&js_code=" + code + "&grant_type=authorization_code";
-        @SuppressWarnings("unchecked")
-        Map<String, Object> resp = new RestTemplate().getForObject(url, Map.class);
+        // 微信接口即使正常返回也带 Content-Type: text/plain，先按字符串读出再解析 JSON
+        String raw = new RestTemplate().getForObject(url, String.class);
+        Map<String, Object> resp;
+        try {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> parsed = new ObjectMapper().readValue(raw, Map.class);
+            resp = parsed;
+        } catch (Exception e) {
+            return ApiResult.fail("wx login failed: " + raw);
+        }
         if (resp == null || resp.get("openid") == null) {
-            return ApiResult.fail("wx login failed: " + resp);
+            return ApiResult.fail("wx login failed: " + raw);
         }
         return ApiResult.ok(Map.of("openid", resp.get("openid").toString(), "mode", "wx"));
     }

@@ -1,9 +1,11 @@
 package com.zixiaoxiao.controller;
 
 import com.zixiaoxiao.dto.ApiResult;
+import com.zixiaoxiao.entity.Figure;
 import com.zixiaoxiao.entity.LevelConfig;
 import com.zixiaoxiao.entity.Poem;
 import com.zixiaoxiao.entity.Word;
+import com.zixiaoxiao.repository.FigureRepository;
 import com.zixiaoxiao.repository.LevelConfigRepository;
 import com.zixiaoxiao.repository.PoemRepository;
 import com.zixiaoxiao.repository.ScoreRecordRepository;
@@ -23,10 +25,13 @@ public class AdminController {
     private final PoemRepository poems;
     private final LevelConfigRepository levels;
     private final ScoreRecordRepository scores;
+    private final FigureRepository figures;
 
     public AdminController(WordRepository words, PoemRepository poems,
-                           LevelConfigRepository levels, ScoreRecordRepository scores) {
+                           LevelConfigRepository levels, ScoreRecordRepository scores,
+                           FigureRepository figures) {
         this.words = words; this.poems = poems; this.levels = levels; this.scores = scores;
+        this.figures = figures;
     }
 
     @GetMapping("/dashboard")
@@ -36,6 +41,7 @@ public class AdminController {
                 "idioms", words.countByType("IDIOM"),
                 "poems", poems.count(),
                 "levels", levels.count(),
+                "figures", figures.count(),
                 "scores", scores.count()));
     }
 
@@ -96,6 +102,33 @@ public class AdminController {
     @DeleteMapping("/poems/{id}")
     public ApiResult<Void> deletePoem(@PathVariable Long id) {
         poems.deleteById(id);
+        return ApiResult.ok(null);
+    }
+
+    // ---------- 历史人物（figure 表，种子 986 人） ----------
+    @GetMapping("/figures")
+    public ApiResult<Page<Figure>> figurePage(@RequestParam(defaultValue = "") String keyword,
+                                              @RequestParam(defaultValue = "") String dynasty,
+                                              @RequestParam(defaultValue = "0") int page,
+                                              @RequestParam(defaultValue = "20") int size) {
+        return ApiResult.ok(figures.search(dynasty, keyword, PageRequest.of(page, size)));
+    }
+
+    @PostMapping("/figures")
+    public ApiResult<Figure> createFigure(@RequestBody Figure f) {
+        f.setId(null);
+        return ApiResult.ok(figures.save(f));
+    }
+
+    @PutMapping("/figures/{id}")
+    public ApiResult<Figure> updateFigure(@PathVariable Long id, @RequestBody Figure f) {
+        f.setId(id);
+        return ApiResult.ok(figures.save(f));
+    }
+
+    @DeleteMapping("/figures/{id}")
+    public ApiResult<Void> deleteFigure(@PathVariable Long id) {
+        figures.deleteById(id);
         return ApiResult.ok(null);
     }
 

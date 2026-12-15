@@ -25,7 +25,7 @@ module.exports = {
   saveProgress: (body) => request('/api/game/progress', 'POST', body),
   submitScore: (body) => request('/api/game/score', 'POST', body),
   rank: (mode) => request('/api/game/rank?mode=' + mode),
-  // 历史人物图鉴
+  // 历史人物
   figures: (dynasty) => request('/api/game/figures' + (dynasty ? '?dynasty=' + encodeURIComponent(dynasty) : '')),
   dynasties: () => request('/api/game/figures/dynasties'),
   collectFigure: (openid, figureId) => request('/api/game/figures/collect', 'POST', { openid, figureId }),

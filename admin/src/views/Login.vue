@@ -1,7 +1,7 @@
 <template>
   <div class="login">
     <div class="box">
-      <h1>字消消</h1>
+      <h1>汉字极速消</h1>
       <p>后台管理 · 输入管理令牌</p>
       <input v-model="token" type="password" placeholder="ADMIN_TOKEN（开发默认 dev-admin-token）"
              @keyup.enter="login" />

@@ -1,5 +1,4 @@
 {
   "deviceOrientation": "portrait",
-  "showStatusBar": false,
-  "workers": ""
+  "showStatusBar": false
 }

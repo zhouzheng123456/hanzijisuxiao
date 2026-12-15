@@ -33,4 +33,8 @@ export interface LevelConfig {
   boardSize: number; targetWords: number; timeLimitSec: number
   maxDifficulty: number; theme?: string; exam: boolean; enabled: boolean
 }
+export interface Figure {
+  id?: number; name: string; dynasty: string; identity?: string
+  intro?: string; rarity?: string; keyword?: string; enabled: boolean
+}
 export interface Page<T> { content: T[]; totalElements: number; totalPages: number; number: number }

@@ -19,7 +19,7 @@ const COLORS = {
 }
 
 const state = {
-  screen: 'loading', // loading | home | play | result | rank | atlas | atlasList
+  screen: 'loading', // loading | home | play | result | rank
   openid: '',
   levels: [],
   levelIdx: 0,
@@ -35,15 +35,23 @@ const state = {
   toast: '',
   rankRows: [],
   online: false,
-  // 历史人物图鉴
-  dynasties: [],          // [{dynasty, count}]
-  atlasPage: 0,
-  atlasDynasty: '',
-  atlasFigures: [],       // 当前分区人物
-  atlasListPage: 0,
-  atlasDetail: null,      // 当前查看的人物
-  collectedIds: new Set(JSON.parse(wx.getStorageSync('collectedFigures') || '[]')),
-  atlasMsg: ''
+  // 消消玩法共用（闯关 / 历史人物）
+  mode: 'level',          // level | atlas | daily
+  playWords: [],          // 当前玩法可拼词（闯关=词库，历史人物=人名）
+  playWordSet: new Set(),
+  boardSize: 4,
+  finished: false,
+  result: null,
+  atlasPlayDynasty: '',
+  atlasPlayFigures: [],   // 本局朝代全部人物
+  atlasNameMap: {},       // 人名 -> 人物
+  atlasFound: [],         // 本局拼出的人物
+  atlasPopup: null,       // 人物卡弹层（暂停计时）
+  seededWords: [],        // 本局棋盘已种入的词（典故提示从中选）
+  atlasHint: null,        // 当前典故提示对应的人物
+  progress: { totalStars: 0, currentLevel: 1, levelStars: {} },
+  dailyDoneDate: '',
+  homeToast: ''
 }
 
 function shuffle(a) {
@@ -81,6 +89,8 @@ function loadData() {
       state.online = false
     }
     state.wordSet = new Set(state.words)
+    loadProgress()
+    if (state.levelIdx >= state.levels.length) state.levelIdx = state.levels.length - 1
     state.screen = 'home'
     draw()
   })
@@ -101,46 +111,148 @@ function defaultLevels() {
   return out
 }
 
-// ---------- 棋盘 ----------
-function startLevel(idx) {
-  const lv = state.levels[idx]
-  state.levelIdx = idx
-  state.target = lv.targetWords
+// ---------- 棋盘（闯关 / 历史人物共用） ----------
+// 统一重置一局状态：进度、失误、选择、提示、结果、旧定时器全部清零，
+// 避免倒计时结束点「再来一次」时残留上一局的消除进度/格子状态。
+function resetPlayState() {
+  clearInterval(state.timer)
+  state.timer = null
   state.done = 0
   state.errors = 0
-  state.timeLeft = lv.timeLimitSec
-  state.screen = 'play'
-  buildBoard(lv.boardSize)
+  state.sel = []
+  state.toast = ''
+  state.result = null
+  state.finished = false
+  state.tiles = []
+}
+
+function startTimer(onTimeout) {
   clearInterval(state.timer)
   state.timer = setInterval(() => {
+    if (state.finished || state.atlasPopup) return
     state.timeLeft--
-    if (state.timeLeft <= 0) finishLevel(false)
+    if (state.timeLeft <= 0) { state.timeLeft = 0; onTimeout() }
     else draw()
   }, 1000)
+}
+
+function startLevel(idx) {
+  const lv = state.levels[idx]
+  resetPlayState()
+  state.mode = 'level'
+  state.levelIdx = idx
+  state.target = lv.targetWords
+  state.timeLeft = lv.timeLimitSec
+  state.boardSize = lv.boardSize
+  state.playWords = state.words
+  state.playWordSet = state.wordSet
+  state.screen = 'play'
+  buildBoard(lv.boardSize, state.playWords)
+  startTimer(() => finishLevel(false))
   draw()
 }
 
-function buildBoard(size) {
-  // 种词：互不重叠格子，保证有词可拼（与原型一致的防死局策略）
+// 历史人物：随机抽一个朝代直接开局，4×4 拼人名消除，目标 4 人 / 限时 90 秒
+function startRandomAtlasPlay() {
+  const tried = new Set()
+  const attempt = () => {
+    const rest = DYNASTY_ORDER.filter((d) => !tried.has(d))
+    if (!rest.length) return atlasLoadFail()
+    const dynasty = rest[Math.floor(Math.random() * rest.length)]
+    tried.add(dynasty)
+    const cached = figuresCache[dynasty]
+    if (cached && cached.length) return startAtlasPlay(dynasty, cached)
+    api.figures(dynasty).then((rows) => {
+      if (rows && rows.length) {
+        figuresCache[dynasty] = rows
+        startAtlasPlay(dynasty, rows)
+      } else if (tried.size < 3) attempt()
+      else atlasLoadFail()
+    }).catch(() => {
+      if (tried.size < 3 && state.online) attempt()
+      else atlasLoadFail()
+    })
+  }
+  attempt()
+}
+
+function atlasLoadFail() {
+  state.screen = 'home'
+  state.homeToast = '人物数据未加载，请连接服务器后重试'
+  draw()
+  setTimeout(() => { state.homeToast = ''; if (state.screen === 'home') draw() }, 2000)
+}
+
+function startAtlasPlay(dynasty, figures) {
+  if (!figures || !figures.length) return atlasLoadFail()
+  resetPlayState()
+  state.mode = 'atlas'
+  state.atlasPlayDynasty = dynasty
+  state.atlasPlayFigures = figures
+  state.atlasNameMap = {}
+  figures.forEach((f) => { state.atlasNameMap[f.name] = f })
+  state.atlasFound = []
+  state.atlasPopup = null
+  state.atlasHint = null
+  state.target = Math.min(4, figures.length)
+  state.timeLeft = 90
+  state.boardSize = 4
+  state.playWords = figures.map((f) => f.name).filter((n) => n.length >= 2 && n.length <= 4)
+  state.playWordSet = new Set(state.playWords)
+  state.screen = 'play'
+  buildBoard(state.boardSize, pickAtlasNames(state.boardSize))
+  updateAtlasHint()
+  startTimer(() => finishAtlasPlay(false))
+  draw()
+}
+
+// 典故提示：从棋盘已种入、尚未拼出的人物中选一位，显示其典故词
+function updateAtlasHint() {
+  const found = new Set(state.atlasFound.map((f) => f.name))
+  const seeded = (state.seededWords || [])
+    .map((n) => state.atlasNameMap[n])
+    .filter((f) => f && f.keyword && !found.has(f.name))
+  state.atlasHint = seeded[0] || null
+}
+
+// 选种入棋盘的人名：传说低概率、稀有略低，其余随机（4×4 种约 4 个）
+function pickAtlasNames(boardSize) {
+  const want = Math.ceil(boardSize * boardSize / 5)
+  const pool = state.atlasPlayFigures.filter((f) => f.name.length >= 2 && f.name.length <= 4)
+  const weight = (f) => {
+    let w = Math.random()
+    if (f.rarity === '传说') w *= 0.25
+    else if (f.rarity === '稀有') w *= 0.7
+    return w
+  }
+  return pool.map((f) => ({ f, w: weight(f) })).sort((a, b) => b.w - a.w)
+    .slice(0, want).map((x) => x.f.name)
+}
+
+function buildBoard(size, seedWords) {
+  // 种词：互不重叠格子，保证有词可拼（防死局）
   const total = size * size
   const cells = new Array(total).fill('')
-  const candidates = shuffle(state.words.filter((w) => w.length >= 2 && w.length <= 4))
+  const candidates = shuffle((seedWords || []).filter((w) => w.length >= 2 && w.length <= 4))
   let placed = 0
+  const placedWords = []
   for (const w of candidates) {
-    if (placed >= Math.ceil(total / 6)) break
+    if (placed >= Math.ceil(total / 5)) break
     const free = []
     for (let i = 0; i < total; i++) if (!cells[i]) free.push(i)
     if (free.length < w.length) break
     const picks = shuffle(free).slice(0, w.length)
     picks.forEach((pos, k) => { cells[pos] = w[k] })
+    placedWords.push(w)
     placed++
   }
-  const pool = shuffle(state.words.join('').split(''))
+  const pool = shuffle(state.playWords.join('').split(''))
   for (let i = 0; i < total; i++) if (!cells[i]) cells[i] = pool[i % pool.length]
   const margin = 18
   const gap = 8
   const tileSize = (W - margin * 2 - gap * (size - 1)) / size
   const top = 240
+  // 全新生成所有格子，gone 一律 false，不带上一局残留
   state.tiles = cells.map((ch, i) => ({
     ch,
     x: margin + (i % size) * (tileSize + gap),
@@ -149,47 +261,115 @@ function buildBoard(size) {
     gone: false
   }))
   state.sel = []
+  state.seededWords = placedWords
 }
 
 function refillTiles() {
-  // 消除后上方下落补齐的简化版：空位补新字并重新种一个词
-  const pool = shuffle(state.words.join('').split(''))
+  if (state.mode === 'atlas') return refillAtlasTiles()
+  const pool = shuffle(state.playWords.join('').split(''))
+  state.tiles.forEach((t, i) => {
+    if (t.gone) { t.ch = pool[i % pool.length]; t.gone = false }
+  })
+}
+
+// 历史人物消除后补位：把一个本局还没拼出的人名种回空位，保证始终有人名可拼
+function refillAtlasTiles() {
+  const goneIdx = state.tiles.map((t, i) => (t.gone ? i : -1)).filter((i) => i >= 0)
+  const next = pickAtlasNames(state.boardSize)
+    .find((n) => !state.atlasFound.some((f) => f.name === n))
+  const pool = shuffle(state.playWords.join('').split(''))
+  if (next) {
+    const others = shuffle(state.tiles.map((t, i) => i).filter((i) => !state.tiles[i].gone))
+    const positions = shuffle(goneIdx).concat(others)
+    next.split('').forEach((ch, k) => {
+      const t = state.tiles[positions[k]]
+      t.ch = ch; t.gone = false
+    })
+    state.seededWords = (state.seededWords || []).concat(next)
+  }
   state.tiles.forEach((t, i) => {
     if (t.gone) { t.ch = pool[i % pool.length]; t.gone = false }
   })
 }
 
 function onTapTile(i) {
+  if (state.finished || state.atlasPopup) return
   const at = state.sel.indexOf(i)
   if (at >= 0) state.sel.splice(at, 1)
   else state.sel.push(i)
   const word = state.sel.map((j) => state.tiles[j].ch).join('')
   // 命中且不可延长时消除
-  const canExtend = state.words.some((w) => w.length > word.length && w.startsWith(word))
-  if (state.wordSet.has(word) && !canExtend) {
+  const canExtend = state.playWords.some((w) => w.length > word.length && w.startsWith(word))
+  if (state.playWordSet.has(word) && !canExtend) {
     state.sel.forEach((j) => { state.tiles[j].gone = true })
     state.sel = []
     state.done++
+    if (state.mode === 'atlas') return onAtlasEliminate(word)
     state.toast = '消除「' + word + '」'
     refillTiles()
-    if (state.done >= state.target) return finishLevel(true)
+    if (state.done >= state.target) return state.mode==='daily' ? finishDaily(true) : finishLevel(true)
   } else if (state.sel.length >= 4) {
-    // 填满未命中才判错：刷新棋盘扣时
+    // 填满未命中才判错：刷新棋盘扣 2 秒（两模式一致）
     state.errors++
     state.timeLeft = Math.max(0, state.timeLeft - 2)
     state.toast = '未命中，扣 2 秒'
-    buildBoard(state.levels[state.levelIdx].boardSize)
+    if (state.mode === 'atlas') { buildBoard(state.boardSize, pickAtlasNames(state.boardSize)); updateAtlasHint() }
+    else buildBoard(state.boardSize, state.playWords)
+    if (state.timeLeft <= 0) {
+      return state.mode === 'atlas' ? finishAtlasPlay(false) : state.mode==='daily' ? finishDaily(false) : finishLevel(false)
+    }
   }
   draw()
 }
 
-function finishLevel(win) {
+// 拼对人名：弹人物卡展示（暂停计时），记入本局名单
+function onAtlasEliminate(name) {
+  const fig = state.atlasNameMap[name]
+  refillTiles()
+  if (fig && !state.atlasFound.some((f) => f.name === fig.name)) {
+    state.atlasFound.push(fig)
+  }
+  state.toast = ''
+  updateAtlasHint()
+  state.atlasPopup = fig || null
+  if (!state.atlasPopup && state.done >= state.target) return finishAtlasPlay(true)
+  draw()
+}
+
+function closeAtlasPopup() {
+  state.atlasPopup = null
+  if (state.done >= state.target) return finishAtlasPlay(true)
+  if (state.timeLeft <= 0) return finishAtlasPlay(false)
+  draw()
+}
+
+function finishAtlasPlay(win) {
+  if (state.finished) return
+  state.finished = true
   clearInterval(state.timer)
+  state.timer = null
+  state.atlasPopup = null
+  state.result = { win, stars: win ? (state.errors === 0 ? 3 : 2) : 0, used: 90 - state.timeLeft }
+  state.screen = 'result'
+  draw()
+}
+
+function finishLevel(win) {
+  if (state.finished) return
+  state.finished = true
+  clearInterval(state.timer)
+  state.timer = null
   const lv = state.levels[state.levelIdx]
   const used = lv.timeLimitSec - state.timeLeft
   const stars = win ? (state.errors === 0 ? 3 : state.timeLeft >= lv.timeLimitSec * 0.4 ? 2 : 1) : 0
   state.result = { win, stars, used }
   state.screen = 'result'
+  if (win) {
+    const prev = state.progress.levelStars[lv.levelNo] || 0
+    if (stars > prev) { state.progress.levelStars[lv.levelNo] = stars; state.progress.totalStars += stars - prev }
+    state.progress.currentLevel = Math.max(state.progress.currentLevel || 1, Math.min(120, lv.levelNo + 1))
+    saveProgress()
+  }
   if (state.online && state.openid) {
     if (win) api.saveProgress({ openid: state.openid, levelId: lv.id, stars, timeSec: used }).catch(() => {})
     api.submitScore({
@@ -197,6 +377,50 @@ function finishLevel(win) {
       score: state.done * 100 + stars * 50, timeSec: used
     }).catch(() => {})
   }
+  draw()
+}
+
+
+// ---------- 玩家进度（本地存储） ----------
+const RANKS = [[0,'童生'],[10,'秀才'],[30,'举人'],[60,'进士'],[100,'探花'],[150,'榜眼'],[220,'状元']]
+function rankOf(stars){ let r=RANKS[0][1]; for(const [t,n] of RANKS) if(stars>=t) r=n; return r }
+function loadProgress(){
+  try{
+    const p = wx.getStorageSync('playerProgress')
+    if(p && typeof p==='object') state.progress = Object.assign(state.progress,p)
+    state.dailyDoneDate = wx.getStorageSync('dailyDoneDate') || ''
+  }catch(e){}
+  state.levelIdx = Math.max(0, Math.min(119,(state.progress.currentLevel||1)-1))
+}
+function saveProgress(){ try{ wx.setStorageSync('playerProgress', state.progress) }catch(e){} }
+function todayStr(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0') }
+
+// 每日一题：日期种子选词，4x4 消4词 90秒，不影响闯关进度
+function startDaily(){
+  const begin = () => {
+    resetPlayState()
+    state.mode='daily'; state.target=4; state.timeLeft=90; state.boardSize=4
+    state.playWords=state.words; state.playWordSet=state.wordSet
+    state.screen='play'
+    let seed=0; for(const c of todayStr()) seed=(seed*31+c.charCodeAt(0))>>>0
+    const rnd=()=>{ seed=(seed*1664525+1013904223)>>>0; return seed/4294967296 }
+    const pool=state.words.filter(w=>w.length>=2&&w.length<=4)
+    const picks=[]; const used=new Set()
+    while(picks.length<4 && used.size<pool.length){ const i=Math.floor(rnd()*pool.length); if(!used.has(i)){used.add(i);picks.push(pool[i])} }
+    buildBoard(4,picks)
+    startTimer(()=>finishDaily(false))
+    draw()
+  }
+  if(state.online) api.daily().then(begin).catch(begin); else begin()
+}
+function finishDaily(win){
+  if(state.finished) return
+  state.finished=true; clearInterval(state.timer); state.timer=null
+  const stars=win?(state.errors===0?3:state.timeLeft>=36?2:1):0
+  state.result={win,stars,used:90-state.timeLeft}
+  state.screen='result'
+  if(win){ state.dailyDoneDate=todayStr(); try{wx.setStorageSync('dailyDoneDate',state.dailyDoneDate)}catch(e){} }
+  if(state.online&&state.openid) api.submitScore({openid:state.openid,nickname:'玩家',mode:'DAILY',score:state.done*100+stars*50,timeSec:state.result.used}).catch(()=>{})
   draw()
 }
 
@@ -210,84 +434,11 @@ function loadRank() {
 }
 
 
-// ---------- 历史人物图鉴 ----------
+// ---------- 历史人物 ----------
 const DYNASTY_ORDER = ['商', '西周', '东周（春秋/战国）', '秦', '西汉', '东汉', '三国', '西晋',
   '东晋十六国', '南北朝', '隋', '唐', '五代十国', '宋（北宋/南宋）', '辽金西夏', '元', '明', '清', '近代']
 const RARITY_COLORS = { '传说': '#c9971c', '稀有': '#7a4fa3', '普通': '#8a7a63' }
 const figuresCache = {} // dynasty -> 人物数组
-
-function saveCollectedCache() {
-  wx.setStorageSync('collectedFigures', JSON.stringify([...state.collectedIds]))
-}
-
-function collectedInDynasty(dynasty) {
-  const list = figuresCache[dynasty]
-  if (!list) return null
-  return list.filter((f) => state.collectedIds.has(f.id)).length
-}
-
-function loadAtlas() {
-  state.screen = 'atlas'
-  state.atlasPage = 0
-  state.atlasDetail = null
-  state.atlasMsg = '加载中…'
-  draw()
-  Promise.all([
-    api.dynasties(),
-    state.openid && state.openid !== 'offline' ? api.collected(state.openid).catch(() => null) : Promise.resolve(null)
-  ]).then(([dynasties, collected]) => {
-    state.dynasties = dynasties && dynasties.length
-      ? dynasties : DYNASTY_ORDER.map((d) => ({ dynasty: d, count: 0 }))
-    if (collected) {
-      collected.forEach((r) => state.collectedIds.add(r.figureId))
-      saveCollectedCache()
-    }
-    state.atlasMsg = ''
-    draw()
-  }).catch(() => {
-    state.dynasties = DYNASTY_ORDER.map((d) => ({ dynasty: d, count: 0 }))
-    state.atlasMsg = '未连接服务器，图鉴需联网查看'
-    draw()
-  })
-}
-
-function openDynasty(dynasty) {
-  state.atlasDynasty = dynasty
-  state.atlasListPage = 0
-  state.atlasDetail = null
-  state.screen = 'atlasList'
-  if (figuresCache[dynasty]) {
-    state.atlasFigures = figuresCache[dynasty]
-    state.atlasMsg = ''
-    draw()
-    return
-  }
-  state.atlasFigures = []
-  state.atlasMsg = '加载中…'
-  draw()
-  api.figures(dynasty).then((rows) => {
-    figuresCache[dynasty] = rows || []
-    state.atlasFigures = figuresCache[dynasty]
-    state.atlasMsg = ''
-    draw()
-  }).catch(() => {
-    state.atlasMsg = '未连接服务器，图鉴需联网查看'
-    draw()
-  })
-}
-
-function collectFigure(fig) {
-  if (!state.openid || state.openid === 'offline') {
-    state.atlasMsg = '离线状态，连接服务器后可收集'
-    draw()
-    return
-  }
-  api.collectFigure(state.openid, fig.id).then(() => {
-    state.collectedIds.add(fig.id)
-    saveCollectedCache()
-    draw()
-  }).catch(() => { state.atlasMsg = '收集失败，请检查网络'; draw() })
-}
 
 // ---------- 绘制 ----------
 function roundRect(x, y, w, h, r) {
@@ -316,6 +467,144 @@ function button(label, x, y, w, h, primary) {
   return { x, y, w, h }
 }
 
+// ---------- 首页（正式版：玩家卡/每日一题/闯关/四宫格） ----------
+const DAILY_POEMS = ['春江潮水连海平','海上生明月','山重水复疑无路','欲穷千里目','落霞与孤鹜齐飞','明月松间照','大漠孤烟直','长河落日圆','会当凌绝顶','不畏浮云遮望眼','春风又绿江南岸','小荷才露尖尖角','接天莲叶无穷碧','映日荷花别样红','停车坐爱枫林晚','霜叶红于二月花','千山鸟飞绝','万径人踪灭','孤舟蓑笠翁','独钓寒江雪','日照香炉生紫烟','飞流直下三千尺','两岸猿声啼不住','轻舟已过万重山']
+function drawHome() {
+  const GREEN = '#3d7a5f'
+  const u = Math.min(1.05, Math.max(0.72, H / 812)) // 纵向缩放
+  // 背景纹理水印边框（保留）
+  ctx.save()
+  ctx.strokeStyle = 'rgba(180,150,100,0.10)'; ctx.lineWidth = 1
+  for (let y = 28; y < H; y += 28) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke() }
+  ctx.globalAlpha = 0.05
+  text('字', W * 0.85, H * 0.30, 190, COLORS.ink)
+  text('消', W * 0.12, H * 0.82, 150, COLORS.ink)
+  ctx.globalAlpha = 1
+  ctx.strokeStyle = COLORS.line; ctx.lineWidth = 1.5
+  ctx.strokeRect(12, 12, W - 24, H - 24)
+  ctx.lineWidth = 0.8; ctx.strokeRect(18, 18, W - 36, H - 36)
+  ctx.strokeStyle = COLORS.gold; ctx.lineWidth = 2
+  ;[[12,12,1,1],[W-12,12,-1,1],[12,H-12,1,-1],[W-12,H-12,-1,-1]].forEach(([cx,cy,dx,dy]) => {
+    ctx.beginPath()
+    ctx.moveTo(cx+dx*26,cy); ctx.lineTo(cx,cy); ctx.lineTo(cx,cy+dy*26)
+    ctx.moveTo(cx+dx*26,cy+dy*8); ctx.lineTo(cx+dx*8,cy+dy*8); ctx.lineTo(cx+dx*8,cy+dy*26)
+    ctx.stroke()
+  })
+  ctx.restore()
+
+  const mx = 30, mw = W - 60
+  let y = 34 * u + 8
+  const lv = state.levels[state.levelIdx] || state.levels[0]
+  const stars = state.progress.totalStars || 0
+
+  // 1. 玩家卡
+  const ph = 62 * u
+  ctx.fillStyle = COLORS.card; roundRect(mx, y, mw, ph, 14); ctx.fill()
+  ctx.strokeStyle = COLORS.line; ctx.stroke()
+  ctx.fillStyle = COLORS.red
+  ctx.beginPath(); ctx.arc(mx + 36, y + ph/2, 22, 0, Math.PI*2); ctx.fill()
+  text('玩', mx + 36, y + ph/2 + 1, 20, '#ffffff')
+  text('玩家', mx + 68, y + ph/2 - 13, 17, COLORS.ink, 'left')
+  // 段位徽章
+  const rank = rankOf(stars)
+  ctx.fillStyle = COLORS.gold; roundRect(mx + 68, y + ph/2 + 3, 52, 20, 10); ctx.fill()
+  text(rank, mx + 94, y + ph/2 + 14, 12, '#ffffff')
+  text(state.online ? '已连接' : '离线', mx + 128, y + ph/2 + 13, 11, state.online ? GREEN : COLORS.sub, 'left')
+  text('★ ' + stars, mx + mw - 16, y + ph/2 - 13, 18, COLORS.gold, 'right')
+  text(lv.chapter + ' · 第' + lv.levelNo + '关', mx + mw - 16, y + ph/2 + 14, 12, COLORS.sub, 'right')
+  y += ph + 14 * u
+
+  // 2. 标题区（缩小）
+  const titleY = y + 30 * u
+  text('汉字极速消', W/2 - 12, titleY, 40, COLORS.ink)
+  ctx.save(); ctx.translate(W/2 + 96, titleY); ctx.rotate(0.04)
+  ctx.fillStyle = COLORS.red; roundRect(-15, -15, 30, 30, 5); ctx.fill()
+  text('消', 0, 1, 19, '#ffffff'); ctx.restore()
+  text('拼 字 成 词 · 消 除 下 落', W/2, titleY + 36 * u, 14, COLORS.sub)
+  y = titleY + 52 * u
+
+  // 3. 每日一题横幅
+  const dh = 64 * u
+  const now = new Date()
+  const week = ['日','一','二','三','四','五','六'][now.getDay()]
+  const doneToday = state.dailyDoneDate === todayStr()
+  const poem = DAILY_POEMS[(now.getMonth()*31 + now.getDate()) % DAILY_POEMS.length]
+  ctx.fillStyle = '#fdf6e0'; roundRect(mx, y, mw, dh, 14); ctx.fill()
+  ctx.strokeStyle = COLORS.gold; ctx.stroke()
+  text('每日一题', mx + 18, y + dh/2 - 14, 18, COLORS.red, 'left')
+  text((now.getMonth()+1) + '月' + now.getDate() + '日 星期' + week + ' · ' + poem, mx + 18, y + dh/2 + 15, 12, COLORS.sub, 'left')
+  const dbw = 76, dbh = 36
+  ctx.fillStyle = doneToday ? GREEN : COLORS.red
+  roundRect(mx + mw - dbw - 14, y + (dh-dbh)/2, dbw, dbh, 18); ctx.fill()
+  text(doneToday ? '已完成' : '去挑战', mx + mw - dbw/2 - 14, y + dh/2 + 1, 15, '#ffffff')
+  if (!doneToday) { ctx.fillStyle = COLORS.red; ctx.beginPath(); ctx.arc(mx + mw - 14, y + 12, 6, 0, Math.PI*2); ctx.fill() }
+  buttons.push({ x: mx, y, w: mw, h: dh, action: startDaily })
+  y += dh + 14 * u
+
+  // 4. 开始闯关大按钮
+  const bh = 62 * u
+  ctx.save()
+  ctx.shadowColor = 'rgba(176,58,46,0.35)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 4
+  ctx.fillStyle = COLORS.red; roundRect(mx, y, mw, bh, 14); ctx.fill()
+  ctx.restore()
+  text('▶  开始闯关', W/2, y + bh/2 - 11, 21, '#ffffff')
+  text(lv.chapter + ' · 第' + lv.levelNo + '关 · 目标消' + lv.targetWords + '词', W/2, y + bh/2 + 16, 12, 'rgba(255,255,255,0.85)')
+  buttons.push({ x: mx, y, w: mw, h: bh, action: () => startLevel(state.levelIdx) })
+  y += bh + 14 * u
+
+  // 5. 四宫格玩法入口
+  const gap = 12, gw = (mw - gap) / 2, gh = 92 * u
+  const soon = (name) => () => {
+    state.homeToast = name + '即将开放，敬请期待'
+    draw()
+    setTimeout(() => { state.homeToast = ''; if (state.screen === 'home') draw() }, 1600)
+  }
+  const cells = [
+    { icon:'册', name:'历史人物', sub:'随机朝代 · 拼人名', color:GREEN, action: startRandomAtlasPlay },
+    { icon:'诗', name:'诗词图鉴', sub:'1132联名句', color:COLORS.gold, action: soon('诗词图鉴'), dim:true },
+    { icon:'图', name:'山河图', sub:'点亮34省', color:COLORS.red, action: soon('山河图'), dim:true },
+    { icon:'战', name:'PK对战', sub:'好友竞速', color:'#7a4fa3', action: soon('PK对战'), dim:true }
+  ]
+  cells.forEach((c, i) => {
+    const x = mx + (i % 2) * (gw + gap), cy = y + Math.floor(i/2) * (gh + gap)
+    ctx.save(); if (c.dim) ctx.globalAlpha = 0.62
+    ctx.fillStyle = COLORS.card; roundRect(x, cy, gw, gh, 14); ctx.fill()
+    ctx.strokeStyle = COLORS.line; ctx.stroke()
+    ctx.fillStyle = c.color; roundRect(x + 14, cy + 14, 34, 34, 8); ctx.fill()
+    text(c.icon, x + 31, cy + 32, 18, '#ffffff')
+    text(c.name, x + 14, cy + gh - 32, 16, COLORS.ink, 'left')
+    text(c.sub, x + 14, cy + gh - 13, 11, COLORS.sub, 'left')
+    if (c.dim) {
+      ctx.fillStyle = COLORS.sub; roundRect(x + gw - 62, cy + 12, 50, 20, 10); ctx.fill()
+      text('即将开放', x + gw - 37, cy + 23, 10, '#ffffff')
+    }
+    ctx.restore()
+    buttons.push({ x, y: cy, w: gw, h: gh, action: c.action })
+  })
+  y += gh * 2 + gap + 14 * u
+
+  // 6. 底部小按钮：排行榜 / 分享
+  const sbh = 46 * u, sbw = (mw - gap) / 2
+  const smallBtn = (x, icon, label, color, action) => {
+    ctx.fillStyle = COLORS.card; roundRect(x, y, sbw, sbh, 12); ctx.fill()
+    ctx.strokeStyle = COLORS.line; ctx.stroke()
+    ctx.fillStyle = color; roundRect(x + 14, y + (sbh-28)/2, 28, 28, 7); ctx.fill()
+    text(icon, x + 28, y + sbh/2 + 1, 15, '#ffffff')
+    text(label, x + sbw/2 + 16, y + sbh/2 + 1, 16, COLORS.ink)
+    buttons.push({ x, y, w: sbw, h: sbh, action })
+  }
+  smallBtn(mx, '榜', '排行榜', COLORS.gold, loadRank)
+  smallBtn(mx + sbw + gap, '享', '分享给好友', COLORS.red,
+    () => wx.shareAppMessage({ title: '汉字极速消：拼字成词，你能过几关？' }))
+
+  if (state.homeToast) {
+    const tw = 240
+    ctx.fillStyle = 'rgba(43,33,24,0.88)'; roundRect((W-tw)/2, H - 120, tw, 40, 20); ctx.fill()
+    text(state.homeToast, W/2, H - 99, 14, '#ffffff')
+  }
+  text('适龄提示 8+  ·  汉字极速消 v0.1.0', W/2, H - 34, 11, COLORS.sub)
+}
+
 let buttons = []
 function draw() {
   buttons = []
@@ -329,22 +618,22 @@ function draw() {
   }
 
   if (state.screen === 'home') {
-    text('字 消 消', W / 2, 110, 52, COLORS.ink)
-    text('拼字成词 · 消除下落', W / 2, 155, 15, COLORS.sub)
-    text(state.online ? '已连接服务器' : '离线模式（兜底词库）', W / 2, 185, 13, COLORS.gold)
-    const lv = state.levels[state.levelIdx] || state.levels[0]
-    buttons.push({ ...button('开始闯关 · 第' + lv.levelNo + '关', 60, 250, W - 120, 56, true), action: () => startLevel(state.levelIdx) })
-    buttons.push({ ...button('历史人物图鉴', 60, 325, W - 120, 52, false), action: loadAtlas })
-    buttons.push({ ...button('排行榜', 60, 392, W - 120, 52, false), action: loadRank })
-    buttons.push({ ...button('分享给好友', 60, 459, W - 120, 52, false), action: () => wx.shareAppMessage({ title: '汉字极速消：拼字成词，你能过几关？' }) })
-    text('主线120关 · 历史人物图鉴 · 诗词 · 山河图', W / 2, 550, 13, COLORS.sub)
+    drawHome()
     return
   }
 
   if (state.screen === 'play') {
-    const lv = state.levels[state.levelIdx]
-    text(lv.chapter + ' · 第' + lv.levelNo + '关', W / 2, 52, 20, COLORS.ink)
-    text('已消 ' + state.done + '/' + state.target + '   ⏱ ' + state.timeLeft + 's', W / 2, 86, 16, COLORS.red)
+    if (state.mode === 'daily') {
+      text('每日一题', W / 2, 52, 20, COLORS.ink)
+      text('已消 ' + state.done + '/' + state.target + '   ⏱ ' + state.timeLeft + 's', W / 2, 86, 16, COLORS.red)
+    } else if (state.mode === 'atlas') {
+      text('历史人物', W / 2, 52, 20, COLORS.ink)
+      text('朝代 · ' + state.atlasPlayDynasty + '   已拼 ' + state.done + '/' + state.target + ' 人   ⏱ ' + state.timeLeft + 's', W / 2, 86, 16, COLORS.red)
+    } else {
+      const lv = state.levels[state.levelIdx]
+      text(lv.chapter + ' · 第' + lv.levelNo + '关', W / 2, 52, 20, COLORS.ink)
+      text('已消 ' + state.done + '/' + state.target + '   ⏱ ' + state.timeLeft + 's', W / 2, 86, 16, COLORS.red)
+    }
     // 空格子
     const slot = 52, gap = 10
     const sx = (W - slot * 4 - gap * 3) / 2
@@ -356,7 +645,10 @@ function draw() {
       const t = state.sel[i] != null ? state.tiles[state.sel[i]] : null
       if (t) text(t.ch, x + slot / 2, 120 + slot / 2, 30, COLORS.red)
     }
-    if (state.toast) text(state.toast, W / 2, 205, 15, COLORS.gold)
+    if (state.mode === 'atlas' && state.atlasHint) {
+      text('典故提示：' + state.atlasHint.keyword, W / 2, 192, 15, COLORS.gold)
+    }
+    if (state.toast) text(state.toast, W / 2, state.mode === 'atlas' ? 218 : 205, 15, COLORS.gold)
     state.tiles.forEach((t) => {
       if (t.gone) return
       const selected = state.sel.includes(state.tiles.indexOf(t))
@@ -366,12 +658,28 @@ function draw() {
       text(t.ch, t.x + t.size / 2, t.y + t.size / 2, Math.min(30, t.size * 0.52),
         selected ? '#ffffff' : COLORS.ink)
     })
-    buttons.push({ ...button('返回', 18, H - 70, 90, 44, false), action: () => { clearInterval(state.timer); state.screen = 'home'; draw() } })
+    buttons.push({ ...button('返回', 18, H - 70, 90, 44, false), action: () => {
+      clearInterval(state.timer); state.timer = null; state.atlasPopup = null
+      state.screen = 'home'; draw()
+    } })
+    if (state.atlasPopup) drawUnlockPopup(state.atlasPopup)
     return
   }
 
   if (state.screen === 'result') {
-    const r = state.result
+    const r = state.result || { win: false, stars: 0, used: 0 }
+    if (state.mode === 'daily') {
+      text('每日一题', W / 2, 52, 20, COLORS.ink)
+      text('已消 ' + state.done + '/' + state.target + '   ⏱ ' + state.timeLeft + 's', W / 2, 86, 16, COLORS.red)
+    } else if (state.mode === 'atlas') {
+      text(r.win ? '拼 人 完 成' : '时 间 到', W / 2, 150, 42, COLORS.red)
+      text(state.atlasPlayDynasty + ' · 本局拼出 ' + state.atlasFound.length + ' 人', W / 2, 205, 16, COLORS.sub)
+      text(state.atlasFound.map((f) => f.name).join('、') || '暂无', W / 2, 240, 15, COLORS.gold)
+      text('用时 ' + r.used + ' 秒 · 失误 ' + state.errors + ' 次', W / 2, 278, 16, COLORS.sub)
+      buttons.push({ ...button('再来一局 · 随机朝代', 60, 330, W - 120, 56, true), action: startRandomAtlasPlay })
+      buttons.push({ ...button('返回首页', 60, 402, W - 120, 52, false), action: () => { state.screen = 'home'; draw() } })
+      return
+    }
     text(r.win ? '过 关' : '时 间 到', W / 2, 180, 46, COLORS.red)
     if (r.win) text('★'.repeat(r.stars) + '☆'.repeat(3 - r.stars), W / 2, 240, 36, COLORS.gold)
     text('用时 ' + r.used + ' 秒 · 失误 ' + state.errors + ' 次', W / 2, 295, 16, COLORS.sub)
@@ -383,74 +691,6 @@ function draw() {
     return
   }
 
-
-  if (state.screen === 'atlas') {
-    text('历史人物图鉴', W / 2, 58, 30, COLORS.ink)
-    text('已收集 ' + state.collectedIds.size + ' 人', W / 2, 92, 14, COLORS.gold)
-    if (state.atlasMsg) text(state.atlasMsg, W / 2, 122, 14, COLORS.red)
-    const perPage = 10
-    const pages = Math.max(1, Math.ceil(state.dynasties.length / perPage))
-    const rows = state.dynasties.slice(state.atlasPage * perPage, state.atlasPage * perPage + perPage)
-    rows.forEach((row, i) => {
-      const col = i % 2, r = Math.floor(i / 2)
-      const bw = (W - 60 - 14) / 2, bh = 74
-      const x = 30 + col * (bw + 14), y = 145 + r * (bh + 14)
-      ctx.fillStyle = COLORS.card
-      roundRect(x, y, bw, bh, 12); ctx.fill()
-      ctx.strokeStyle = COLORS.line; ctx.stroke()
-      text(row.dynasty, x + bw / 2, y + 26, row.dynasty.length > 6 ? 16 : 19, COLORS.ink)
-      const got = collectedInDynasty(row.dynasty)
-      text(row.count ? (got == null ? '共 ' + row.count + ' 人' : '已收集 ' + got + '/' + row.count) : '—',
-        x + bw / 2, y + 52, 13, COLORS.sub)
-      buttons.push({ x, y, w: bw, h: bh, action: () => openDynasty(row.dynasty) })
-    })
-    const navY = 145 + 5 * 88 + 6
-    if (state.atlasPage > 0) {
-      buttons.push({ ...button('上一页', 30, navY, 110, 46, false), action: () => { state.atlasPage--; draw() } })
-    }
-    text((state.atlasPage + 1) + ' / ' + pages, W / 2, navY + 23, 14, COLORS.sub)
-    if (state.atlasPage + 1 < pages) {
-      buttons.push({ ...button('下一页', W - 140, navY, 110, 46, false), action: () => { state.atlasPage++; draw() } })
-    }
-    buttons.push({ ...button('返回首页', 60, H - 76, W - 120, 52, false), action: () => { state.screen = 'home'; draw() } })
-    return
-  }
-
-  if (state.screen === 'atlasList') {
-    text(state.atlasDynasty, W / 2, 58, 28, COLORS.ink)
-    const got = state.atlasFigures.filter((f) => state.collectedIds.has(f.id)).length
-    text('已收集 ' + got + ' / ' + state.atlasFigures.length, W / 2, 92, 14, COLORS.gold)
-    if (state.atlasMsg) text(state.atlasMsg, W / 2, 122, 14, COLORS.red)
-    const perPage = 12
-    const pages = Math.max(1, Math.ceil(state.atlasFigures.length / perPage))
-    const rows = state.atlasFigures.slice(state.atlasListPage * perPage, state.atlasListPage * perPage + perPage)
-    rows.forEach((fig, i) => {
-      const col = i % 3, r = Math.floor(i / 3)
-      const bw = (W - 60 - 24) / 3, bh = 104
-      const x = 30 + col * (bw + 12), y = 145 + r * (bh + 12)
-      const owned = state.collectedIds.has(fig.id)
-      ctx.fillStyle = owned ? COLORS.card : '#e8dfc9'
-      roundRect(x, y, bw, bh, 12); ctx.fill()
-      ctx.strokeStyle = owned ? (RARITY_COLORS[fig.rarity] || COLORS.line) : COLORS.line
-      ctx.lineWidth = owned && fig.rarity === '传说' ? 2.5 : 1
-      ctx.stroke(); ctx.lineWidth = 1
-      text(owned ? fig.name : '？？？', x + bw / 2, y + 38, fig.name.length > 3 ? 18 : 22,
-        owned ? COLORS.ink : COLORS.sub)
-      text(fig.rarity || '', x + bw / 2, y + 72, 13, RARITY_COLORS[fig.rarity] || COLORS.sub)
-      buttons.push({ x, y, w: bw, h: bh, action: () => { state.atlasDetail = fig; draw() } })
-    })
-    const navY = 145 + 4 * 116 + 6
-    if (state.atlasListPage > 0) {
-      buttons.push({ ...button('上一页', 30, navY, 110, 46, false), action: () => { state.atlasListPage--; draw() } })
-    }
-    text((state.atlasListPage + 1) + ' / ' + pages, W / 2, navY + 23, 14, COLORS.sub)
-    if (state.atlasListPage + 1 < pages) {
-      buttons.push({ ...button('下一页', W - 140, navY, 110, 46, false), action: () => { state.atlasListPage++; draw() } })
-    }
-    buttons.push({ ...button('返回图鉴', 60, H - 76, W - 120, 52, false), action: () => { state.screen = 'atlas'; draw() } })
-    if (state.atlasDetail) drawFigureDetail(state.atlasDetail)
-    return
-  }
 
   if (state.screen === 'rank') {
     text('排 行 榜', W / 2, 70, 30, COLORS.ink)
@@ -468,28 +708,23 @@ function draw() {
 }
 
 
-// 人物详情弹层
-function drawFigureDetail(fig) {
-  const owned = state.collectedIds.has(fig.id)
+// 人物卡弹层（计时暂停，点继续恢复）
+function drawUnlockPopup(fig) {
   ctx.fillStyle = 'rgba(43,33,24,0.55)'
   ctx.fillRect(0, 0, W, H)
-  const bw = W - 80, bh = 330, x = 40, y = (H - bh) / 2
+  const bw = W - 80, bh = 340, x = 40, y = (H - bh) / 2
   ctx.fillStyle = COLORS.card
   roundRect(x, y, bw, bh, 18); ctx.fill()
   ctx.strokeStyle = RARITY_COLORS[fig.rarity] || COLORS.line
-  ctx.lineWidth = 2; ctx.stroke(); ctx.lineWidth = 1
-  text(owned ? fig.name : '？？？', W / 2, y + 52, 36, COLORS.ink)
-  text((fig.dynasty || '') + ' · ' + (owned ? (fig.identity || '') : '未收集') + ' · ' + (fig.rarity || ''),
-    W / 2, y + 96, 15, RARITY_COLORS[fig.rarity] || COLORS.sub)
-  if (owned) {
-    wrapText(fig.intro || '', W / 2, y + 140, bw - 56, 24, 16, COLORS.ink)
-    text('典故：' + (fig.keyword || ''), W / 2, y + 228, 16, COLORS.red)
-  } else {
-    text('在关卡中拼出此人名即可解锁', W / 2, y + 150, 15, COLORS.sub)
-    buttons.push({ ...button('收集此人', x + 40, y + 196, bw - 80, 50, true), action: () => collectFigure(fig) })
-  }
-  buttons.push({ ...button('关闭', x + 40, y + bh - 72, bw - 80, 50, false),
-    action: () => { state.atlasDetail = null; state.atlasMsg = ''; draw() } })
+  ctx.lineWidth = 2.5; ctx.stroke(); ctx.lineWidth = 1
+  text('人物卡', W / 2, y + 40, 15, COLORS.gold)
+  text(fig.name, W / 2, y + 86, 38, COLORS.ink)
+  text((fig.dynasty || '') + ' · ' + (fig.identity || '') + ' · ' + (fig.rarity || ''),
+    W / 2, y + 128, 15, RARITY_COLORS[fig.rarity] || COLORS.sub)
+  wrapText(fig.intro || '', W / 2, y + 168, bw - 56, 24, 16, COLORS.ink)
+  text('典故：' + (fig.keyword || ''), W / 2, y + 248, 16, COLORS.red)
+  buttons.push({ ...button(state.done >= state.target ? '完成本局' : '继续拼人', x + 40, y + bh - 72, bw - 80, 50, true),
+    action: closeAtlasPopup })
 }
 
 function wrapText(str, cx, y, maxWidth, lineHeight, size, color) {
