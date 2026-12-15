@@ -4,13 +4,13 @@
     <input v-model="keyword" placeholder="搜索词条" @keyup.enter="load(0)" />
     <button class="btn" @click="load(0)">搜索</button>
     <button class="ghost" @click="showImport = !showImport">批量导入</button>
-    <span style="color:#8a7a63">共 {{ total }} 条</span>
+    <span style="color:var(--muted)">共 {{ total }} 条</span>
   </div>
   <div v-if="showImport" class="card" style="margin-bottom:16px">
     <div class="toolbar">
       <select v-model="importType">
         <option value="WORD">词语</option><option value="IDIOM">成语</option>
-        <option value="GEO">山河图</option><option value="ATLAS">图鉴</option>
+        <option value="GEO">神州大地</option><option value="ATLAS">图鉴</option>
       </select>
       <select v-model.number="importDifficulty">
         <option v-for="n in 5" :key="n" :value="n">难度 {{ n }}</option>
@@ -26,14 +26,14 @@
       <label>类型
         <select v-model="form.type">
           <option value="WORD">词语</option><option value="IDIOM">成语</option>
-          <option value="GEO">山河图</option><option value="ATLAS">图鉴</option>
+          <option value="GEO">神州大地</option><option value="ATLAS">图鉴</option>
         </select></label>
       <label>难度
         <select v-model.number="form.difficulty">
           <option v-for="n in 5" :key="n" :value="n">{{ n }}</option>
         </select></label>
       <label>主题<input v-model="form.theme" placeholder="如 山水/动物" /></label>
-      <label>省份<input v-model="form.province" placeholder="山河图用" /></label>
+      <label>省份<input v-model="form.province" placeholder="神州大地用" /></label>
       <label>类别<input v-model="form.category" placeholder="名人/美食/风景" /></label>
       <label>释义<input v-model="form.meaning" /></label>
     </div>
@@ -50,7 +50,7 @@
         <td>{{ w.enabled ? '是' : '否' }}</td>
         <td>
           <button class="ghost" @click="edit(w)">编辑</button>
-          <button class="ghost" style="margin-left:6px" @click="remove(w)">删除</button>
+          <button class="ghost danger" style="margin-left:6px" @click="remove(w)">删除</button>
         </td>
       </tr>
     </tbody>

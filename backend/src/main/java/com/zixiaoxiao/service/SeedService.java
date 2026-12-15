@@ -7,11 +7,13 @@ import com.zixiaoxiao.entity.GeoWord;
 import com.zixiaoxiao.entity.LevelConfig;
 import com.zixiaoxiao.entity.Poem;
 import com.zixiaoxiao.entity.Word;
+import com.zixiaoxiao.entity.ZoneWord;
 import com.zixiaoxiao.repository.FigureRepository;
 import com.zixiaoxiao.repository.GeoWordRepository;
 import com.zixiaoxiao.repository.LevelConfigRepository;
 import com.zixiaoxiao.repository.PoemRepository;
 import com.zixiaoxiao.repository.WordRepository;
+import com.zixiaoxiao.repository.ZoneWordRepository;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
@@ -24,7 +26,7 @@ import java.util.Set;
 
 /**
  * 词库种子增量同步：每次启动把 seed 里库中尚不存在的词/诗补进去
- * （当前 881 成语 + 1077 词语 + 1132 联诗词 + 986 位历史人物 + 237 个山河图词），已有记录不改、不重复插，
+ * （当前 881 成语 + 1077 词语 + 1132 联诗词 + 986 位历史人物 + 2037 个神州大地词 + 740 个国粹/山河湖海专区词），已有记录不改、不重复插，
  * 后台停用（enabled=false）的记录也不会被重新启用；120 关配置仅空库时导入。
  * 注意：在后台直接删除种子词，下次启动会被重新补回，要下架请用停用。
  */
@@ -35,12 +37,13 @@ public class SeedService implements CommandLineRunner {
     private final LevelConfigRepository levels;
     private final FigureRepository figures;
     private final GeoWordRepository geoWords;
+    private final ZoneWordRepository zoneWords;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public SeedService(WordRepository words, PoemRepository poems, LevelConfigRepository levels,
-                       FigureRepository figures, GeoWordRepository geoWords) {
+                       FigureRepository figures, GeoWordRepository geoWords, ZoneWordRepository zoneWords) {
         this.words = words; this.poems = poems; this.levels = levels; this.figures = figures;
-        this.geoWords = geoWords;
+        this.geoWords = geoWords; this.zoneWords = zoneWords;
     }
 
     @Override
@@ -84,7 +87,7 @@ public class SeedService implements CommandLineRunner {
                 figures.save(f);
             }
         }
-        // 山河图词库增量同步：按省份+词判重，只补缺失
+        // 神州大地词库增量同步：按省份+词判重，只补缺失
         Set<String> existingGeo = new HashSet<>();
         geoWords.findAll().forEach(g -> existingGeo.add(g.getProvince() + "|" + g.getText()));
         try (InputStream in = new ClassPathResource("seed/geo.json").getInputStream()) {
@@ -95,6 +98,20 @@ public class SeedService implements CommandLineRunner {
                 GeoWord g = new GeoWord();
                 g.setProvince(province); g.setCategory(str(r, 1)); g.setText(text);
                 geoWords.save(g);
+            }
+        }
+        // 国粹/山河湖海专区词库增量同步：按专区+分区+词判重，只补缺失
+        Set<String> existingZone = new HashSet<>();
+        zoneWords.findAll().forEach(z -> existingZone.add(z.getZone() + "|" + z.getCategory() + "|" + z.getText()));
+        try (InputStream in = new ClassPathResource("seed/zone.json").getInputStream()) {
+            List<List<Object>> rows = mapper.readValue(in, new TypeReference<>() {});
+            for (List<Object> r : rows) {
+                String zone = str(r, 0), category = str(r, 1), text = str(r, 2);
+                if (zone == null || category == null || text == null ||
+                        !existingZone.add(zone + "|" + category + "|" + text)) continue;
+                ZoneWord z = new ZoneWord();
+                z.setZone(zone); z.setCategory(category); z.setText(text);
+                zoneWords.save(z);
             }
         }
         if (levels.count() == 0) {

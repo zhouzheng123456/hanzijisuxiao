@@ -23,7 +23,7 @@
       <tr v-for="p in rows" :key="p.id">
         <td>{{ p.upperLine }}</td><td>{{ p.lowerLine }}</td><td>{{ p.author }}</td>
         <td>{{ p.dynasty }}</td><td>{{ p.title }}</td><td>{{ p.theme }}</td><td>{{ p.familiarity }}</td>
-        <td><button class="ghost" @click="remove(p)">删除</button></td>
+        <td><button class="ghost danger" @click="remove(p)">删除</button></td>
       </tr>
     </tbody>
   </table>

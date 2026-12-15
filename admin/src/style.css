@@ -1,27 +1,179 @@
+/* 汉字极速消后台 · 新中式国风 + 现代休闲（与小游戏统一）
+   米黄宣纸底 + 紫蓝主色 + 朱红点缀 + 金色图标 */
+:root {
+  --paper: #faf3e6;
+  --ink: #23264d;
+  --ink-soft: #555a85;
+  --muted: #8a8fb3;
+  --primary: #6a5cff;
+  --primary-2: #8b5cf6;
+  --primary-grad: linear-gradient(135deg, #6a5cff, #8b5cf6);
+  --primary-soft: #efecff;
+  --seal: #e5484d;
+  --seal-soft: #fdecec;
+  --gold: #f5a623;
+  --gold-soft: #fdf1dc;
+  --jade: #2e9e7b;
+  --jade-soft: #e2f4ec;
+  --card: #ffffff;
+  --border: #eee3cd;
+  --radius: 16px;
+  --shadow: 0 6px 24px rgba(35, 38, 77, 0.07);
+  --shadow-sm: 0 2px 10px rgba(35, 38, 77, 0.06);
+  /* Element Plus 主题变量预留：日后引入组件库自动套紫蓝主色 */
+  --el-color-primary: #6a5cff;
+  --el-color-primary-light-3: #8b7fff;
+  --el-color-primary-light-5: #aaa0ff;
+  --el-color-primary-light-7: #c9c2ff;
+  --el-color-primary-light-8: #ddd8ff;
+  --el-color-primary-light-9: #efecff;
+  --el-color-primary-dark-2: #5548cc;
+  --el-border-radius-base: 10px;
+}
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { font-family: "PingFang SC", "Microsoft YaHei", sans-serif; background: #f5f1e8; color: #2b2118; }
+body {
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  background:
+    radial-gradient(900px 480px at 85% -10%, rgba(139, 92, 246, 0.10), transparent 60%),
+    radial-gradient(700px 420px at -10% 100%, rgba(245, 166, 35, 0.10), transparent 60%),
+    var(--paper);
+  color: var(--ink);
+}
+
+/* ---------- 布局：白侧边栏 + 顶栏白卡 ---------- */
 .layout { display: flex; min-height: 100vh; }
-aside { width: 200px; background: #2b2118; color: #f3e8cf; padding: 24px 0; display: flex; flex-direction: column; }
-.logo { font-size: 28px; letter-spacing: 6px; text-align: center; font-family: "Songti SC", SimSun, serif; }
-.logo-sub { text-align: center; color: #a08c6d; font-size: 12px; letter-spacing: 4px; margin: 4px 0 28px; }
-nav { display: flex; flex-direction: column; }
-nav a { color: #d8c49c; text-decoration: none; padding: 13px 28px; letter-spacing: 2px; }
-nav a.router-link-exact-active { background: #b03a2e; color: #fff; }
-.logout { margin: auto 20px 0; background: none; border: 1px solid #6b5a43; color: #d8c49c; padding: 9px; border-radius: 8px; cursor: pointer; }
-main { flex: 1; padding: 28px; overflow-x: auto; }
-h2 { font-family: "Songti SC", SimSun, serif; letter-spacing: 3px; margin-bottom: 18px; }
-.card { background: #fffdf6; border: 1px solid #d8c49c; border-radius: 14px; padding: 20px; }
-table { width: 100%; border-collapse: collapse; background: #fffdf6; }
-th, td { border-bottom: 1px solid #eadfc6; padding: 10px 12px; text-align: left; font-size: 14px; }
-th { color: #8a7a63; letter-spacing: 1px; }
-button.btn { background: #b03a2e; color: #fff; border: none; padding: 8px 18px; border-radius: 8px; cursor: pointer; letter-spacing: 1px; }
-button.ghost { background: none; border: 1px solid #c9b48f; color: #6b5a43; padding: 7px 14px; border-radius: 8px; cursor: pointer; }
-input, select, textarea { border: 1px solid #c9b48f; border-radius: 8px; padding: 8px 10px; background: #fff; font-family: inherit; }
+aside {
+  width: 216px; flex-shrink: 0; background: var(--card);
+  border-right: 1px solid var(--border);
+  padding: 26px 16px 20px; display: flex; flex-direction: column;
+  position: sticky; top: 0; height: 100vh;
+}
+.brand { display: flex; align-items: center; gap: 12px; padding: 0 8px; }
+.seal {
+  width: 44px; height: 44px; flex-shrink: 0; border-radius: 12px;
+  background: linear-gradient(145deg, #f0564f, var(--seal));
+  color: #fff; font-family: "Songti SC", SimSun, serif;
+  font-size: 26px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 6px 16px rgba(229, 72, 77, 0.35), inset 0 0 0 2px rgba(255,255,255,.35);
+}
+.logo { font-size: 19px; font-weight: 700; letter-spacing: 2px; color: var(--ink); line-height: 1.25; }
+.logo-sub { color: var(--muted); font-size: 12px; letter-spacing: 3px; margin-top: 2px; }
+nav { display: flex; flex-direction: column; gap: 4px; margin-top: 30px; }
+nav a {
+  color: var(--ink-soft); text-decoration: none; padding: 11px 14px;
+  border-radius: 12px; letter-spacing: 1px; font-size: 14.5px;
+  display: flex; align-items: center; gap: 10px; transition: all .18s;
+}
+nav a .ico {
+  width: 26px; height: 26px; border-radius: 8px; flex-shrink: 0;
+  background: var(--paper); color: var(--primary);
+  font-family: "Songti SC", SimSun, serif; font-size: 14px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; transition: all .18s;
+}
+nav a:hover { background: var(--primary-soft); color: var(--primary); }
+nav a.router-link-exact-active {
+  background: var(--primary-grad); color: #fff; font-weight: 600;
+  box-shadow: 0 8px 18px rgba(106, 92, 255, 0.32);
+}
+nav a.router-link-exact-active .ico { background: rgba(255,255,255,.22); color: #fff; }
+.logout {
+  margin-top: auto; background: var(--paper); border: 1px solid var(--border);
+  color: var(--ink-soft); padding: 10px; border-radius: 12px; cursor: pointer;
+  letter-spacing: 2px; transition: all .18s;
+}
+.logout:hover { background: var(--seal-soft); color: var(--seal); border-color: #f6c9ca; }
+main { flex: 1; padding: 24px 28px 36px; overflow-x: auto; min-width: 0; }
+.topbar {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow-sm); padding: 14px 22px; margin-bottom: 22px;
+  display: flex; align-items: center; gap: 14px;
+}
+.topbar .t { font-size: 17px; font-weight: 700; letter-spacing: 2px; }
+.topbar .s { color: var(--muted); font-size: 12.5px; letter-spacing: 1px; }
+.topbar .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--seal); box-shadow: 0 0 0 4px var(--seal-soft); }
+h2 {
+  font-family: "Songti SC", SimSun, serif; letter-spacing: 3px;
+  margin-bottom: 18px; font-size: 24px; color: var(--ink);
+  display: flex; align-items: center; gap: 12px;
+}
+h2::before {
+  content: ""; width: 6px; height: 24px; border-radius: 3px;
+  background: var(--primary-grad);
+}
+
+/* ---------- 卡片 / 表格 ---------- */
+.card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow-sm);
+}
+table {
+  width: 100%; border-collapse: separate; border-spacing: 0;
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow-sm);
+}
+th, td { border-bottom: 1px solid #f4ecda; padding: 11px 14px; text-align: left; font-size: 14px; }
+tr:last-child td { border-bottom: none; }
+th {
+  background: linear-gradient(180deg, #f4f1ff, #efecff);
+  color: var(--primary); letter-spacing: 1px; font-weight: 600; font-size: 13px;
+  border-bottom: 2px solid #ddd4ff;
+}
+tbody tr { transition: background .15s; }
+tbody tr:hover { background: var(--primary-soft); }
+
+/* ---------- 按钮 / 输入 ---------- */
+button.btn {
+  background: var(--primary-grad); color: #fff; border: none;
+  padding: 9px 20px; border-radius: 11px; cursor: pointer; letter-spacing: 1px;
+  font-size: 14px; box-shadow: 0 6px 16px rgba(106, 92, 255, 0.28); transition: all .18s;
+}
+button.btn:hover { transform: translateY(-1px); box-shadow: 0 9px 20px rgba(106, 92, 255, 0.36); }
+button.btn:active { transform: translateY(0); }
+button.ghost {
+  background: var(--card); border: 1px solid #ddd4ff; color: var(--primary);
+  padding: 7px 15px; border-radius: 10px; cursor: pointer; font-size: 13.5px; transition: all .15s;
+}
+button.ghost:hover:not(:disabled) { background: var(--primary-soft); border-color: var(--primary); }
+button.ghost:disabled { opacity: .4; cursor: not-allowed; }
+button.ghost.danger { border-color: #f6c9ca; color: var(--seal); }
+button.ghost.danger:hover:not(:disabled) { background: var(--seal-soft); border-color: var(--seal); }
+input, select, textarea {
+  border: 1.5px solid var(--border); border-radius: 11px; padding: 9px 12px;
+  background: #fffdf8; font-family: inherit; font-size: 14px; color: var(--ink);
+  outline: none; transition: all .15s;
+}
+input:focus, select:focus, textarea:focus {
+  border-color: var(--primary); background: #fff;
+  box-shadow: 0 0 0 4px rgba(106, 92, 255, 0.13);
+}
+input::placeholder, textarea::placeholder { color: #b6b9d4; }
 .toolbar { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; }
-.stat { background: #fffdf6; border: 1px solid #d8c49c; border-radius: 14px; padding: 22px; text-align: center; }
-.stat .v { font-size: 34px; color: #b03a2e; }
-.stat .l { color: #8a7a63; letter-spacing: 2px; margin-top: 4px; font-size: 13px; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 14px; }
-.form-grid label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: #6b5a43; }
-.err { color: #b03a2e; margin: 10px 0; }
+.form-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-soft); letter-spacing: 1px; }
+.err { color: var(--seal); margin: 10px 0; font-size: 13.5px; }
+.err:empty { margin: 0; }
+
+/* ---------- 看板统计卡 ---------- */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; }
+.stat {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 20px; box-shadow: var(--shadow-sm); display: flex; align-items: center; gap: 14px;
+  transition: all .18s;
+}
+.stat:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
+.stat .ico {
+  width: 48px; height: 48px; border-radius: 14px; flex-shrink: 0;
+  font-family: "Songti SC", SimSun, serif; font-size: 22px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--gold-soft); color: var(--gold);
+}
+.stat .ico.purple { background: var(--primary-soft); color: var(--primary); }
+.stat .ico.red { background: var(--seal-soft); color: var(--seal); }
+.stat .ico.jade { background: var(--jade-soft); color: var(--jade); }
+.stat .v { font-size: 28px; font-weight: 700; color: var(--ink); line-height: 1.15; }
+.stat .l { color: var(--muted); letter-spacing: 2px; margin-top: 2px; font-size: 12.5px; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #ddd0b4; border-radius: 6px; border: 2px solid var(--paper); }
+::-webkit-scrollbar-thumb:hover { background: #c9b48f; }

@@ -1,5 +1,5 @@
 <template>
-  <h2>山河图词库</h2>
+  <h2>神州大地词库</h2>
   <div class="toolbar">
     <input v-model="keyword" placeholder="搜索词/类别" @keyup.enter="load(0)" />
     <select v-model="province" @change="load(0)">
@@ -7,7 +7,7 @@
       <option v-for="p in PROVINCES" :key="p" :value="p">{{ p }}</option>
     </select>
     <button class="btn" @click="load(0)">搜索</button>
-    <span style="color:#8a7a63">共 {{ total }} 词</span>
+    <span style="color:var(--muted)">共 {{ total }} 词</span>
   </div>
   <div class="card" style="margin-bottom:16px">
     <div class="form-grid">
@@ -41,7 +41,7 @@
         <td style="white-space:nowrap">
           <button class="ghost" @click="edit(g)">编辑</button>
           <button class="ghost" style="margin-left:6px" @click="toggle(g)">{{ g.enabled ? '停用' : '启用' }}</button>
-          <button class="ghost" style="margin-left:6px" @click="remove(g)">删除</button>
+          <button class="ghost danger" style="margin-left:6px" @click="remove(g)">删除</button>
         </td>
       </tr>
     </tbody>

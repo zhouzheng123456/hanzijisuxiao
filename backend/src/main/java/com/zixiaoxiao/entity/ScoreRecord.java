@@ -9,8 +9,9 @@ public class ScoreRecord {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     @Column(length = 64) private String openid;
-    @Column(length = 32) private String nickname;
-    /** DAILY 每日一题 / SPRINT 限时冲分 / PK */
+    @Column(length = 64) private String nickname;
+    @Column(length = 512) private String avatarUrl;
+    /** SPRINT 闯关 / DAILY 每日一题 / PK 对战 */
     @Column(length = 16) private String mode;
     private int score;
     private int timeSec;
@@ -22,6 +23,8 @@ public class ScoreRecord {
     public void setOpenid(String v) { this.openid = v; }
     public String getNickname() { return nickname; }
     public void setNickname(String v) { this.nickname = v; }
+    public String getAvatarUrl() { return avatarUrl; }
+    public void setAvatarUrl(String v) { this.avatarUrl = v; }
     public String getMode() { return mode; }
     public void setMode(String v) { this.mode = v; }
     public int getScore() { return score; }

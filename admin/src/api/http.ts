@@ -40,4 +40,7 @@ export interface Figure {
 export interface GeoWord {
   id?: number; province: string; category: string; text: string; enabled: boolean
 }
+export interface ZoneWord {
+  id?: number; zone: string; category: string; text: string; enabled: boolean
+}
 export interface Page<T> { content: T[]; totalElements: number; totalPages: number; number: number }

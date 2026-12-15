@@ -7,7 +7,7 @@
       <option v-for="d in DYNASTIES" :key="d" :value="d">{{ d }}</option>
     </select>
     <button class="btn" @click="load(0)">搜索</button>
-    <span style="color:#8a7a63">共 {{ total }} 人</span>
+    <span style="color:var(--muted)">共 {{ total }} 人</span>
   </div>
   <div class="card" style="margin-bottom:16px">
     <div class="form-grid">
@@ -49,7 +49,7 @@
         <td style="white-space:nowrap">
           <button class="ghost" @click="edit(f)">编辑</button>
           <button class="ghost" style="margin-left:6px" @click="toggle(f)">{{ f.enabled ? '停用' : '启用' }}</button>
-          <button class="ghost" style="margin-left:6px" @click="remove(f)">删除</button>
+          <button class="ghost danger" style="margin-left:6px" @click="remove(f)">删除</button>
         </td>
       </tr>
     </tbody>
@@ -75,7 +75,7 @@ const err = ref('')
 const form = reactive<Figure>({ name: '', dynasty: '唐', rarity: '普通', enabled: true })
 
 function rarityColor(r?: string) {
-  return r === '传说' ? '#c9971c' : r === '稀有' ? '#7a4fa3' : '#8a7a63'
+  return r === '传说' ? '#f5a623' : r === '稀有' ? '#8b5cf6' : '#8a8fb3'
 }
 async function load(p: number) {
   page.value = p

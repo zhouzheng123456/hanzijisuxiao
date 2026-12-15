@@ -26,6 +26,7 @@ public class GameController {
     private final FigureRepository figures;
     private final UserFigureRepository userFigures;
     private final GeoWordRepository geoWords;
+    private final ZoneWordRepository zoneWords;
 
     @Value("${app.wx.appid:}") private String appid;
     @Value("${app.wx.secret:}") private String secret;
@@ -33,10 +34,10 @@ public class GameController {
     public GameController(WordRepository words, PoemRepository poems,
                           LevelConfigRepository levels, UserProgressRepository progress,
                           ScoreRecordRepository scores, FigureRepository figures,
-                          UserFigureRepository userFigures, GeoWordRepository geoWords) {
+                          UserFigureRepository userFigures, GeoWordRepository geoWords, ZoneWordRepository zoneWords) {
         this.words = words; this.poems = poems; this.levels = levels;
         this.progress = progress; this.scores = scores;
-        this.figures = figures; this.userFigures = userFigures; this.geoWords = geoWords;
+        this.figures = figures; this.userFigures = userFigures; this.geoWords = geoWords; this.zoneWords = zoneWords;
     }
 
     /** 微信登录：wx.login 的 code 换 openid；未配置 appid 时返回开发 openid */
@@ -109,19 +110,46 @@ public class GameController {
         return ApiResult.ok(progress.findByOpenid(openid));
     }
 
-    public record ScoreReq(String openid, String nickname, String mode, int score, int timeSec) {}
+    public record ScoreReq(String openid, String nickname, String avatarUrl, String mode, int score, int timeSec) {}
 
     @PostMapping("/game/score")
-    public ApiResult<ScoreRecord> submitScore(@RequestBody ScoreReq req) {
+    public ApiResult<Map<String, Object>> submitScore(@RequestBody ScoreReq req) {
         ScoreRecord s = new ScoreRecord();
-        s.setOpenid(req.openid()); s.setNickname(req.nickname());
-        s.setMode(req.mode()); s.setScore(req.score()); s.setTimeSec(req.timeSec());
-        return ApiResult.ok(scores.save(s));
+        String nickname = req.nickname() == null ? "" : req.nickname().trim();
+        String avatarUrl = req.avatarUrl() == null ? "" : req.avatarUrl().trim();
+        s.setOpenid(req.openid());
+        // 未授权/旧客户端未带昵称时给默认名，排行榜不出现空名
+        s.setNickname(nickname.isEmpty() ? "汉字玩家" : nickname.substring(0, Math.min(64, nickname.length())));
+        s.setAvatarUrl(avatarUrl.isEmpty() ? null : avatarUrl.substring(0, Math.min(512, avatarUrl.length())));
+        s.setMode(req.mode() == null || req.mode().isBlank() ? "SPRINT" : req.mode().trim().toUpperCase());
+        s.setScore(req.score()); s.setTimeSec(req.timeSec());
+        return ApiResult.ok(rankRow(scores.save(s), req.openid()));
     }
 
+    /** 排行榜：mode=ALL/不传为全部，SPRINT 闯关 / DAILY 每日 / PK 对战；前 50 名。
+     *  传 openid 时每行带 mine 标记（不回传 openid 本身）。旧数据无头像/昵称时给默认值。 */
     @GetMapping("/game/rank")
-    public ApiResult<List<ScoreRecord>> rank(@RequestParam(defaultValue = "SPRINT") String mode) {
-        return ApiResult.ok(scores.findTop50ByModeOrderByScoreDescTimeSecAsc(mode));
+    public ApiResult<List<Map<String, Object>>> rank(
+            @RequestParam(name = "mode", defaultValue = "ALL") String mode,
+            @RequestParam(name = "openid", required = false) String openid) {
+        String m = mode == null ? "ALL" : mode.trim().toUpperCase();
+        List<ScoreRecord> rows = (m.isEmpty() || m.equals("ALL"))
+                ? scores.findTop50ByOrderByScoreDescTimeSecAsc()
+                : scores.findTop50ByModeOrderByScoreDescTimeSecAsc(m);
+        return ApiResult.ok(rows.stream().map(s -> rankRow(s, openid)).toList());
+    }
+
+    private Map<String, Object> rankRow(ScoreRecord s, String openid) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", s.getId());
+        row.put("nickname", s.getNickname() == null || s.getNickname().isBlank() ? "汉字玩家" : s.getNickname());
+        row.put("avatarUrl", s.getAvatarUrl() == null ? "" : s.getAvatarUrl());
+        row.put("score", s.getScore());
+        row.put("timeSec", s.getTimeSec());
+        row.put("mode", s.getMode());
+        row.put("createdAt", s.getCreatedAt() == null ? "" : s.getCreatedAt().toString());
+        row.put("mine", openid != null && !openid.isBlank() && openid.equals(s.getOpenid()));
+        return row;
     }
 
     // ---------- 历史人物图鉴 ----------
@@ -174,12 +202,12 @@ public class GameController {
         return ApiResult.ok(uf);
     }
 
-    // ---------- 山河图 ----------
+    // ---------- 神州大地 ----------
     /** 已开放省份（按顺序） */
     private static final List<String> PROVINCES = List.of(
             "湖北", "四川", "陕西", "江苏", "浙江", "山东", "湖南", "广东");
 
-    /** 山河图词条；province 不传返回全部 237 词 */
+    /** 神州大地词条；province 不传返回全部 2037 词 */
     @GetMapping("/game/geo")
     public ApiResult<List<GeoWord>> geo(
             @RequestParam(required = false) String province) {
@@ -198,6 +226,17 @@ public class GameController {
             row.put("count", geoWords.countByEnabledTrueAndProvince(p));
             return row;
         }).toList());
+    }
+
+    // ---------- 国粹 / 山河湖海专区 ----------
+    /** 专区词条；zone=GUOCUI/SHANHE，不传返回全部 740 词 */
+    @GetMapping("/game/zone")
+    public ApiResult<List<ZoneWord>> zone(
+            @RequestParam(required = false) String zone) {
+        if (zone == null || zone.isBlank()) {
+            return ApiResult.ok(zoneWords.findByEnabledTrueOrderByIdAsc());
+        }
+        return ApiResult.ok(zoneWords.findByEnabledTrueAndZoneOrderByIdAsc(zone));
     }
 
     /** 我的已收集人物 */

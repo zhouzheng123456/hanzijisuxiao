@@ -5,6 +5,7 @@ import Poems from '../views/Poems.vue'
 import Levels from '../views/Levels.vue'
 import Figures from '../views/Figures.vue'
 import Geo from '../views/Geo.vue'
+import Zone from '../views/Zone.vue'
 import Login from '../views/Login.vue'
 import { getToken } from '../api/http'
 
@@ -17,7 +18,8 @@ const router = createRouter({
     { path: '/poems', component: Poems },
     { path: '/levels', component: Levels },
     { path: '/figures', component: Figures },
-    { path: '/geo', component: Geo }
+    { path: '/geo', component: Geo },
+    { path: '/zone', component: Zone }
   ]
 })
 

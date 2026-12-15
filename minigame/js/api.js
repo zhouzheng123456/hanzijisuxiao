@@ -24,13 +24,15 @@ module.exports = {
   daily: () => request('/api/game/daily'),
   saveProgress: (body) => request('/api/game/progress', 'POST', body),
   submitScore: (body) => request('/api/game/score', 'POST', body),
-  rank: (mode) => request('/api/game/rank?mode=' + mode),
+  rank: (mode, openid) => request('/api/game/rank?mode=' + encodeURIComponent(mode || 'ALL') + (openid ? '&openid=' + encodeURIComponent(openid) : '')),
   // 历史人物
   figures: (dynasty) => request('/api/game/figures' + (dynasty ? '?dynasty=' + encodeURIComponent(dynasty) : '')),
   dynasties: () => request('/api/game/figures/dynasties'),
   collectFigure: (openid, figureId) => request('/api/game/figures/collect', 'POST', { openid, figureId }),
   collected: (openid) => request('/api/game/figures/collected?openid=' + encodeURIComponent(openid)),
-  // 山河图词库
+  // 神州大地词库
   geo: (province) => request('/api/game/geo' + (province ? '?province=' + encodeURIComponent(province) : '')),
-  geoProvinces: () => request('/api/game/geo/provinces')
+  geoProvinces: () => request('/api/game/geo/provinces'),
+  // 国粹/山河湖海专区词库（zone=GUOCUI/SHANHE）
+  zone: (zone) => request('/api/game/zone' + (zone ? '?zone=' + encodeURIComponent(zone) : ''))
 }

@@ -6,12 +6,14 @@ import com.zixiaoxiao.entity.GeoWord;
 import com.zixiaoxiao.entity.LevelConfig;
 import com.zixiaoxiao.entity.Poem;
 import com.zixiaoxiao.entity.Word;
+import com.zixiaoxiao.entity.ZoneWord;
 import com.zixiaoxiao.repository.FigureRepository;
 import com.zixiaoxiao.repository.GeoWordRepository;
 import com.zixiaoxiao.repository.LevelConfigRepository;
 import com.zixiaoxiao.repository.PoemRepository;
 import com.zixiaoxiao.repository.ScoreRecordRepository;
 import com.zixiaoxiao.repository.WordRepository;
+import com.zixiaoxiao.repository.ZoneWordRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.web.bind.annotation.*;
@@ -29,12 +31,13 @@ public class AdminController {
     private final ScoreRecordRepository scores;
     private final FigureRepository figures;
     private final GeoWordRepository geoWords;
+    private final ZoneWordRepository zoneWords;
 
     public AdminController(WordRepository words, PoemRepository poems,
                            LevelConfigRepository levels, ScoreRecordRepository scores,
-                           FigureRepository figures, GeoWordRepository geoWords) {
+                           FigureRepository figures, GeoWordRepository geoWords, ZoneWordRepository zoneWords) {
         this.words = words; this.poems = poems; this.levels = levels; this.scores = scores;
-        this.figures = figures; this.geoWords = geoWords;
+        this.figures = figures; this.geoWords = geoWords; this.zoneWords = zoneWords;
     }
 
     @GetMapping("/dashboard")
@@ -46,6 +49,7 @@ public class AdminController {
                 "levels", levels.count(),
                 "figures", figures.count(),
                 "geo", geoWords.count(),
+                "zone", zoneWords.count(),
                 "scores", scores.count()));
     }
 
@@ -136,7 +140,7 @@ public class AdminController {
         return ApiResult.ok(null);
     }
 
-    // ---------- 山河图词库（geo_word 表，种子 237 词） ----------
+    // ---------- 神州大地词库（geo_word 表，种子 2037 词） ----------
     @GetMapping("/geo")
     public ApiResult<Page<GeoWord>> geoPage(@RequestParam(defaultValue = "") String keyword,
                                             @RequestParam(defaultValue = "") String province,
@@ -160,6 +164,34 @@ public class AdminController {
     @DeleteMapping("/geo/{id}")
     public ApiResult<Void> deleteGeo(@PathVariable Long id) {
         geoWords.deleteById(id);
+        return ApiResult.ok(null);
+    }
+
+    // ---------- 国粹/山河湖海词库（zone_word 表，种子 740 词） ----------
+    @GetMapping("/zone")
+    public ApiResult<Page<ZoneWord>> zonePage(@RequestParam(defaultValue = "") String keyword,
+                                              @RequestParam(defaultValue = "") String zone,
+                                              @RequestParam(defaultValue = "") String category,
+                                              @RequestParam(defaultValue = "0") int page,
+                                              @RequestParam(defaultValue = "20") int size) {
+        return ApiResult.ok(zoneWords.search(zone, category, keyword, PageRequest.of(page, size)));
+    }
+
+    @PostMapping("/zone")
+    public ApiResult<ZoneWord> createZone(@RequestBody ZoneWord z) {
+        z.setId(null);
+        return ApiResult.ok(zoneWords.save(z));
+    }
+
+    @PutMapping("/zone/{id}")
+    public ApiResult<ZoneWord> updateZone(@PathVariable Long id, @RequestBody ZoneWord z) {
+        z.setId(id);
+        return ApiResult.ok(zoneWords.save(z));
+    }
+
+    @DeleteMapping("/zone/{id}")
+    public ApiResult<Void> deleteZone(@PathVariable Long id) {
+        zoneWords.deleteById(id);
         return ApiResult.ok(null);
     }
 
