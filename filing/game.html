@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>汉字极速消 · 闯关版</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{min-height:100vh;color:#2b2118;user-select:none;
+    font-family:"Songti SC","STSong","SimSun",serif;
+    background:
+      radial-gradient(ellipse at 15% 8%,rgba(120,170,140,.20),transparent 55%),
+      radial-gradient(ellipse at 88% 92%,rgba(190,90,50,.12),transparent 50%),
+      #f3ead8;}
+  body::before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.45;
+    background-image:radial-gradient(rgba(120,90,50,.13) 1px,transparent 1px);
+    background-size:5px 5px;}
+  #wrap{max-width:560px;margin:0 auto;padding:22px 18px 40px;position:relative}
+  header{display:flex;justify-content:space-between;align-items:flex-start}
+  h1{font-size:44px;line-height:1.05;font-weight:900;letter-spacing:6px}
+  h1 small{display:block;font-size:14px;letter-spacing:7px;color:#8a6f4d;
+    margin-top:8px;font-weight:400}
+  .seal{width:62px;height:62px;flex:none;background:#b03a2a;color:#fdf6e9;
+    border-radius:8px;display:flex;align-items:center;justify-content:center;
+    font-size:20px;font-weight:700;transform:rotate(4deg);
+    box-shadow:0 4px 14px rgba(160,50,30,.35);text-align:center;line-height:1.25}
+  #rankBar{display:flex;gap:10px;margin:20px 0 6px}
+  .rank{flex:1;text-align:center;background:rgba(255,252,244,.75);
+    border:1px solid rgba(150,115,70,.45);border-radius:12px;padding:10px 4px;
+    font-size:14px;letter-spacing:2px;color:#6b543a}
+  .rank b{display:block;font-size:20px;color:#b03a2a;margin-top:3px}
+  .chapter{margin:26px 0 10px;display:flex;align-items:baseline;gap:12px}
+  .chapter h2{font-size:24px;letter-spacing:4px;white-space:nowrap}
+  .chapter span{font-size:14px;color:#8a6f4d;letter-spacing:2px}
+  .levels{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+  .zone{margin:18px 0 8px;font-size:18px;letter-spacing:4px;color:#22634a;
+    display:flex;align-items:center;gap:10px}
+  .zone::after{content:"";flex:1;height:1px;background:rgba(150,115,70,.4)}
+  .zone span{font-size:13px;color:#8a6f4d;letter-spacing:2px}
+  #chTabs{display:flex;gap:8px;margin-top:18px}
+  .chTab{flex:1;cursor:pointer;text-align:center;padding:11px 0;font-size:16px;
+    letter-spacing:3px;border:1.5px solid rgba(150,115,70,.55);border-radius:10px;
+    color:#6b543a;background:rgba(255,252,244,.6);font-family:inherit}
+  .chTab.on{background:#2e7d5b;color:#fdf6e9;border-color:#2e7d5b;font-weight:700}
+  .prop:disabled{opacity:.4;cursor:default}
+  #modeTabs{display:flex;gap:10px;margin:20px 0 4px}
+  .modeTab{flex:1;cursor:pointer;text-align:center;padding:14px 0;font-size:19px;
+    letter-spacing:5px;border:1.5px solid rgba(150,115,70,.55);border-radius:12px;
+    color:#6b543a;background:rgba(255,252,244,.6);font-family:inherit}
+  .modeTab.on{background:#b03a2a;color:#fdf6e9;border-color:#b03a2a;font-weight:700}
+  #provGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px}
+  .prov{border-radius:13px;padding:16px 4px 12px;text-align:center;cursor:pointer;
+    background:linear-gradient(180deg,#fffdf6,#f6ecd6);
+    border:1.5px solid rgba(150,115,70,.5);box-shadow:0 4px 0 rgba(150,115,70,.35)}
+  .prov:active{transform:scale(.95)}
+  .prov .pname{font-size:21px;font-weight:900;letter-spacing:3px}
+  .prov .pstat{font-size:12px;color:#8a6f4d;margin-top:5px;letter-spacing:1px}
+  .prov.lit{background:linear-gradient(180deg,#fdeeda,#f8d9a8);
+    border-color:#e8a33d;box-shadow:0 4px 14px rgba(232,163,61,.45)}
+  .prov.locked{opacity:.42;cursor:default;box-shadow:none}
+  .catRow{display:flex;align-items:center;gap:12px;margin-top:12px;cursor:pointer;
+    background:rgba(255,252,244,.8);border:1.5px solid rgba(150,115,70,.5);
+    border-radius:13px;padding:16px 18px}
+  .catRow:active{transform:scale(.98)}
+  .catRow .catName{font-size:21px;font-weight:900;letter-spacing:3px;flex:1}
+  .catRow .catDesc{font-size:13px;color:#8a6f4d;letter-spacing:1px}
+  .catRow .catStars{color:#e8a33d;letter-spacing:2px}
+  .lv{aspect-ratio:.86;border-radius:13px;cursor:pointer;text-align:center;
+    background:linear-gradient(180deg,#fffdf6,#f6ecd6);
+    border:1.5px solid rgba(150,115,70,.5);box-shadow:0 4px 0 rgba(150,115,70,.35);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+  .lv:active{transform:scale(.94)}
+  .lv .num{font-size:24px;font-weight:900}
+  .lv .stars{font-size:13px;color:#e8a33d;letter-spacing:2px;min-height:16px}
+  .lv .best{font-size:11px;color:#8a6f4d}
+  .lv.locked{opacity:.42;cursor:default;box-shadow:none}
+  .lv.boss{border-color:#b03a2a;background:linear-gradient(180deg,#fdf0e8,#f6ddc8)}
+  .lv.boss .num{color:#b03a2a}
+  #game{display:none}
+  #meta{display:flex;justify-content:space-between;margin:18px 2px 10px;
+    font-size:16px;color:#6b543a;letter-spacing:2px}
+  #meta b{color:#b03a2a;font-size:20px}
+  #barWrap{height:5px;background:rgba(120,90,50,.22);border-radius:3px;overflow:hidden}
+  #bar{height:100%;background:linear-gradient(90deg,#3f9a72,#2e7d5b);
+    transition:width .2s linear}
+  #slots{display:flex;justify-content:center;gap:9px;margin:20px 0 4px;min-height:60px;
+    align-items:center;flex-wrap:wrap}
+  .slot{width:56px;height:56px;display:flex;align-items:center;justify-content:center;
+    font-size:34px;font-weight:900;color:#b03a2a;background:#fffdf6;
+    border:1.5px solid rgba(176,58,42,.55);border-radius:11px;
+    box-shadow:0 4px 0 rgba(176,58,42,.25)}
+  .slot.empty{color:rgba(150,115,70,.45);background:rgba(255,252,244,.45);
+    border:1.5px dashed rgba(150,115,70,.6);box-shadow:none;
+    font-size:20px;font-weight:400}
+  .slot.wrong{animation:shake .35s;background:rgba(176,58,42,.16)}
+  .slot:not(.empty){animation:slotPop .3s both}
+  .given{width:56px;height:56px;display:flex;align-items:center;justify-content:center;
+    font-size:34px;font-weight:900;color:#33261a}
+  @keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+  @keyframes slotPop{0%{transform:scale(.6)}60%{transform:scale(1.18)}100%{transform:scale(1)}}
+  @keyframes tileIn{from{opacity:0;transform:rotateY(90deg) scale(.55)}
+    to{opacity:1;transform:rotateY(0) scale(1)}}
+  @keyframes tileFlip{0%{transform:rotateY(0) scale(1)}
+    50%{transform:rotateY(90deg) scale(.7)}100%{transform:rotateY(0) scale(1)}}
+  #poemUp{text-align:center;font-size:30px;font-weight:900;letter-spacing:10px;
+    margin-top:16px;min-height:40px}
+  #hintLine{text-align:center;font-size:14px;color:#8a6f4d;letter-spacing:2px;
+    min-height:22px;margin-top:8px}
+  #grid{display:grid;gap:6px;margin:12px auto 0}
+  .tile{position:relative;aspect-ratio:1;display:flex;align-items:center;
+    justify-content:center;background:linear-gradient(180deg,#fffdf6,#f6ecd6);
+    border:1px solid rgba(150,115,70,.4);border-radius:10px;cursor:pointer;
+    color:#33261a;box-shadow:0 3px 0 rgba(150,115,70,.35);
+    transition:transform .15s,background .15s,color .15s,opacity .25s}
+  .tile:active{transform:scale(.92)}
+  .tile.enter{animation:tileIn .45s both}
+  .tile.refreshing{animation:tileFlip .55s both}
+  .tile.picked{background:#b03a2a;color:#fdf6e9;border-color:#b03a2a;
+    transform:scale(1.1) rotate(-3deg);font-weight:900}
+  .tile.hinted{outline:3px solid #e8a33d;outline-offset:-3px}
+  .tile.pop{opacity:0;transform:scale(1.45) rotate(8deg)}
+  #props{display:flex;gap:10px;margin-top:18px}
+  .prop{flex:1;cursor:pointer;padding:12px 0;font-size:16px;letter-spacing:2px;
+    border:1.5px solid rgba(46,125,91,.55);border-radius:10px;color:#22634a;
+    background:rgba(46,125,91,.1);font-family:inherit}
+  .prop small{display:block;font-size:12px;color:#8a6f4d;margin-top:2px}
+  #toast{text-align:center;min-height:32px;margin-top:14px;font-size:18px;
+    color:#2e7d5b;letter-spacing:2px;font-weight:700}
+  .overlay{position:fixed;inset:0;z-index:10;display:none;flex-direction:column;
+    align-items:center;justify-content:center;text-align:center;padding:28px;
+    background:rgba(243,234,216,.95);backdrop-filter:blur(3px)}
+  .overlay h2{font-size:40px;letter-spacing:6px;margin-bottom:12px}
+  .overlay p{font-size:17px;line-height:2;color:#6b543a;letter-spacing:2px}
+  #bigStars{font-size:64px;color:#e8a33d;letter-spacing:12px;line-height:1.2}
+  #bigStars .off{color:rgba(150,115,70,.3)}
+  .btn{margin-top:24px;cursor:pointer;border:none;border-radius:8px;
+    padding:15px 46px;font-size:20px;letter-spacing:5px;color:#fdf6e9;
+    background:#2e7d5b;box-shadow:0 8px 22px rgba(40,110,80,.35);
+    font-family:inherit;font-weight:700}
+  .ghost{margin-top:14px;cursor:pointer;background:transparent;
+    border:1px solid rgba(150,115,70,.6);color:#6b543a;border-radius:8px;
+    padding:11px 34px;font-size:16px;letter-spacing:4px;font-family:inherit}
+  #backBtn{cursor:pointer;background:transparent;border:none;color:#6b543a;
+    font-size:16px;letter-spacing:2px;font-family:inherit;padding:6px 0}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <header>
+    <h1>汉字极速消<small>词 语 · 成 语 · 诗 词</small></h1>
+    <div class="seal">出口<br>成章</div>
+  </header>
+
+  <div id="modeTabs">
+    <button class="modeTab on" id="tabMain">主线闯关</button>
+    <button class="modeTab" id="tabGeo">🗺 山河图</button>
+  </div>
+  <div id="map">
+    <div id="rankBar">
+      <div class="rank">通关榜 · 进度<b id="rankProgress">第 1 关</b></div>
+      <div class="rank">总星数<b id="rankStars">0 ★</b></div>
+      <div class="rank">速度榜 · 最快单关<b id="rankFast">—</b></div>
+    </div>
+    <div id="chTabs"></div>
+    <div id="chapters"></div>
+    <p style="text-align:center;margin-top:26px;font-size:14px;color:#8a6f4d;letter-spacing:2px">
+      每章 30 关 · 6 个主题分区 · 集满本章 60% 星数解锁下一章</p>
+  </div>
+
+  <div id="geo" style="display:none"></div>
+  <div id="game">
+    <button id="backBtn">← 返回地图</button>
+    <div id="meta">
+      <span id="levelName">第 1 关</span>
+      <span>目标 <b id="goalProg">0/3</b></span>
+      <span>用时 <b id="elapsed">0.0</b> 秒</span>
+      <span>⏱ <b id="clock">90</b></span>
+    </div>
+    <div id="barWrap"><div id="bar"></div></div>
+    <div id="poemUp"></div>
+    <div id="slots"></div>
+    <div id="hintLine"></div>
+    <div id="grid"></div>
+    <div id="props">
+      <button class="prop" id="propHint">💡 提示<small>免费 1 次</small></button>
+      <button class="prop" id="propShuffle">🔀 洗牌<small>免费 1 次</small></button>
+      <button class="prop" id="propTime">⏰ 加时<small>免费 1 次</small></button>
+    </div>
+    <div id="toast"></div>
+  </div>
+</div>
+
+<div class="overlay" id="result">
+  <h2 id="resultTitle">过关！</h2>
+  <div id="bigStars"></div>
+  <p id="resultLine"></p>
+  <button class="btn" id="nextBtn">下一关</button>
+  <button class="ghost" id="mapBtn">返回地图</button>
+</div>
+
+<div class="overlay" id="fail">
+  <h2>时间到</h2>
+  <p id="failLine"></p>
+  <button class="btn" id="reviveBtn">看广告复活 · +30 秒</button>
+  <button class="ghost" id="failMapBtn">返回地图</button>
+</div>
+
+<script>
+"use strict";
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;
+  var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;
+  return((t^t>>>14)>>>0)/4294967296;}}
+var rng=mulberry32(20261214);
+function shuffled(a){a=a.slice();
+  for(var i=a.length-1;i>0;i--){var j=Math.floor(rng()*(i+1));
+    var t=a[i];a[i]=a[j];a[j]=t;}return a;}
+
+var IDIOMS=("画龙点睛 守株待兔 亡羊补牢 井底之蛙 狐假虎威 对牛弹琴 杯弓蛇影 刻舟求剑 "+
+"掩耳盗铃 拔苗助长 叶公好龙 画蛇添足 胸有成竹 一目十行 三心二意 五颜六色 "+
+"七上八下 九牛一毛 十全十美 百发百中 千方百计 万众一心 心想事成 马到成功 "+
+"龙马精神 虎头蛇尾 鸡飞狗跳 狼吞虎咽 鸟语花香 山清水秀 风和日丽 春暖花开 "+
+"秋高气爽 雪中送炭 锦上添花 雪上加霜 一帆风顺 二话不说 三番五次 四面八方 "+
+"五湖四海 六神无主 七手八脚 八仙过海 九死一生 十万火急 半途而废 自相矛盾 "+
+"一心一意 两全其美 三言两语 四通八达 五光十色 六六大顺 七嘴八舌 八面玲珑 "+
+"九霄云外 十年寒窗 百花齐放 千军万马 万紫千红 心花怒放 笑逐颜开 欢天喜地 "+
+"兴高采烈 手舞足蹈 眉飞色舞 神采奕奕 容光焕发 精神抖擞 朝气蓬勃 生龙活虎 "+
+"虎背熊腰 力大无穷 快马加鞭 一日千里 风驰电掣 雷厉风行 大刀阔斧 斩钉截铁 "+
+"一丝不苟 精益求精 废寝忘食 夜以继日 孜孜不倦 学无止境 温故知新 举一反三 "+
+"触类旁通 融会贯通 豁然开朗 茅塞顿开 恍然大悟 如梦初醒 大彻大悟 心领神会 "+
+"心照不宣 不言而喻 众所周知 家喻户晓 人尽皆知 有目共睹 明目张胆 光明正大 "+
+"堂堂正正 襟怀坦白 心直口快 直截了当 开门见山 单刀直入 一针见血 一语道破 "+
+"一语中的 言简意赅 意味深长 耐人寻味 引人入胜 扣人心弦 激动人心 热血沸腾 "+
+"热火朝天 人山人海 车水马龙 川流不息 熙熙攘攘 门庭若市 座无虚席 高朋满座 "+
+"宾客盈门 济济一堂 群英荟萃 人才济济 藏龙卧虎 卧虎藏龙 出类拔萃 鹤立鸡群 "+
+"独一无二 无与伦比 举世无双 天下无双 绝无仅有 空前绝后 前所未有 史无前例 "+
+"开天辟地 惊天动地 震天动地 排山倒海 翻天覆地 天翻地覆 沧海桑田 日新月异").split(" ");
+var WORDS=("朋友 快乐 梦想 未来 勇气 智慧 青春 阳光 月亮 星星 大海 高山 河流 森林 "+
+"城市 乡村 学校 老师 学生 医生 电脑 手机 汽车 火车 飞机 轮船 书本 音乐 电影 "+
+"游戏 运动 健康 幸福 希望 光明 温暖 凉爽 清新 美丽 可爱 聪明 勤奋 努力 成功 "+
+"胜利 冠军 荣誉 骄傲 自豪 感谢 感动 思念 回忆 童年 少年 青年 中年 老年 父亲 "+
+"母亲 孩子 家庭 幸福 快乐 平安 健康 长寿 富贵 吉祥 如意 顺心 顺利 圆满 团圆 "+
+"热干面 黄鹤楼 长江 武汉 樱花 东湖 光谷 江汉 户部巷 归元寺 晴川阁 龟山 蛇山 "+
+"春天 夏天 秋天 冬天 早晨 中午 傍晚 夜晚 今天 明天 昨天 今年 明年 去年 时间 "+
+"空间 世界 中国 湖北 黄冈 北京 上海 广州 深圳 杭州 南京 西安 成都 重庆 天津 "+
+"苹果 香蕉 葡萄 西瓜 桃子 梨子 橙子 草莓 芒果 菠萝 樱桃 荔枝 龙眼 柿子 枣子 "+
+"老虎 狮子 大象 熊猫 猴子 兔子 小猫 小狗 小鸟 金鱼 蝴蝶 蜜蜂 蜻蜓 青蛙 乌龟 "+
+"红色 黄色 蓝色 绿色 白色 黑色 紫色 粉色 橙色 灰色 金色 银色 彩色 颜色 画画 "+
+"唱歌 跳舞 跑步 游泳 爬山 钓鱼 读书 写字 学习 工作 休息 旅行 拍照 吃饭 睡觉").split(" ");
+var LIBRARY={},PREFIXES={};
+IDIOMS.forEach(function(w){LIBRARY[w]="成语";});
+WORDS.forEach(function(w){if(!LIBRARY[w])LIBRARY[w]="词语";});
+Object.keys(LIBRARY).forEach(function(w){
+  for(var i=2;i<w.length;i++)PREFIXES[w.slice(0,i)]=1;});
+var POEMS=[
+ ["床前明月光","疑是地上霜","李白《静夜思》"],
+ ["白日依山尽","黄河入海流","王之涣《登鹳雀楼》"],
+ ["春眠不觉晓","处处闻啼鸟","孟浩然《春晓》"],
+ ["举头望明月","低头思故乡","李白《静夜思》"],
+ ["欲穷千里目","更上一层楼","王之涣《登鹳雀楼》"],
+ ["飞流直下三千尺","疑是银河落九天","李白《望庐山瀑布》"],
+ ["停车坐爱枫林晚","霜叶红于二月花","杜牧《山行》"],
+ ["海内存知己","天涯若比邻","王勃《送杜少府之任蜀州》"],
+ ["山重水复疑无路","柳暗花明又一村","陆游《游山西村》"],
+ ["不识庐山真面目","只缘身在此山中","苏轼《题西林壁》"],
+ ["落霞与孤鹜齐飞","秋水共长天一色","王勃《滕王阁序》"],
+ ["黄鹤一去不复返","白云千载空悠悠","崔颢《黄鹤楼》"]
+];
+var FILLER="山水风月花鸟云天江河湖海春夏秋冬梅兰竹菊松柏桃李日星辰光影声色香梦心情感怀思念望归来去行坐卧立言笑哭歌舞书画琴棋诗酒茶";
+
+/* ===== 章节与关卡配置（正式版由后台下发） ===== */
+var CHAPTERS=[
+ {name:"第一章 · 启蒙",desc:"词语消消乐",type:"word"},
+ {name:"第二章 · 进阶",desc:"汉字极速消",type:"idiom"},
+ {name:"第三章 · 博学",desc:"成语 + 诗词填空",type:"fill"},
+ {name:"第四章 · 大儒",desc:"诗词对句",type:"couplet"}
+];
+var LEVELS_PER=30,ZONE_PER=5;
+var ZONES=[
+ [{name:"数字天地",keys:"一二三四五六七八九十百千万"},
+  {name:"动植物园",keys:"猫狗鸟鱼虎狮象熊猴兔花草树木梅兰竹菊桃李"},
+  {name:"山水景色",keys:"山水江河湖海风月云天春夏秋冬日星光"},
+  {name:"城市生活",keys:"城学校老师医生电脑手机汽车火车飞机书音乐电影"},
+  {name:"情感心情",keys:"快乐幸福希望温暖思念感动梦想勇气青春"},
+  {name:"家乡风物",keys:"家乡故乡田野村庄小镇街道"}],
+ [{name:"数字成语",keys:"一二三四五六七八九十百千万"},
+  {name:"动物成语",keys:"龙虎马鸡狗狼鸟鱼蛇狐羊牛"},
+  {name:"山水成语",keys:"山水风月花雪云天江海"},
+  {name:"人物成语",keys:"人心手口目耳头足眉"},
+  {name:"情感成语",keys:"心喜怒哀乐笑"},
+  {name:"综合大考",keys:""}],
+ [{name:"李白诗篇",keys:"李白"},{name:"山水田园",keys:"山水"},
+  {name:"送别怀人",keys:"送别"},{name:"登高望远",keys:"登"},
+  {name:"四季风物",keys:"春夏秋冬"},{name:"综合大考",keys:""}],
+ [{name:"李白诗篇",keys:"李白"},{name:"山水田园",keys:"山水"},
+  {name:"送别怀人",keys:"送别"},{name:"登高望远",keys:"登"},
+  {name:"四季风物",keys:"春夏秋冬"},{name:"综合大考",keys:""}]
+];
+function zoneOf(ch,lv){return ZONES[ch][Math.floor(lv/ZONE_PER)];}
+function themedList(){
+  var list=cfg.type==="word"?WORDS:IDIOMS;
+  var keys=zoneOf(cfg.ch,cfg.lv).keys;
+  if(!keys)return list;
+  var filtered=list.filter(function(w){
+    return w.split("").some(function(ch){return keys.indexOf(ch)>=0;});});
+  return filtered.length>=8?filtered:list;
+}
+function levelConfig(ch,lv){
+  var boss=lv===LEVELS_PER-1;
+  var tier=Math.floor(lv/ZONE_PER); /* 0~5 分区难度 */
+  var cfg={ch:ch,lv:lv,type:CHAPTERS[ch].type,boss:boss,
+    zone:zoneOf(ch,lv).name};
+  if(ch<=1){
+    cfg.n=ch===0?Math.min(4+Math.floor(tier/2),6):Math.min(5+Math.floor(tier/2),8);
+    cfg.goal=3+tier+(boss?2:0);
+    cfg.time=95-tier*7;
+  }else{
+    cfg.n=5;cfg.goal=3+Math.floor(tier/2)+(boss?2:0);
+    cfg.time=95-tier*8;
+  }
+  cfg.star3=Math.round(cfg.time*0.45);
+  /* 章末大考按时间区间打分 */
+  cfg.bands=[{t:cfg.time*0.35,score:100,grade:"S · 状元"},
+             {t:cfg.time*0.55,score:85,grade:"A · 榜眼"},
+             {t:cfg.time*0.8,score:70,grade:"B · 探花"},
+             {t:cfg.time,score:60,grade:"C · 进士"}];
+  return cfg;
+}
+/* ===== 进度存档 ===== */
+var save={stars:{},best:{},unlocked:1};
+try{var s=JSON.parse(localStorage.getItem("zixiaoxiao")||"null");
+  if(s)save=s;}catch(e){}
+function persist(){try{localStorage.setItem("zixiaoxiao",JSON.stringify(save));}catch(e){}}
+function levelId(ch,lv){return ch*LEVELS_PER+lv;}
+function chapterStars(ch){var t=0;
+  for(var i=0;i<LEVELS_PER;i++)t+=save.stars[levelId(ch,i)]||0;return t;}
+function chapterUnlocked(ch){
+  if(ch===0)return true;
+  return chapterStars(ch-1)>=Math.ceil(LEVELS_PER*3*0.6);
+}
+function levelUnlocked(ch,lv){
+  if(!chapterUnlocked(ch))return false;
+  if(lv===0)return true;
+  return (save.stars[levelId(ch,lv-1)]||0)>0;
+}
+/* ===== 地图 ===== */
+var mapChapter=0;
+function renderMap(){
+  document.getElementById("map").style.display="block";
+  document.getElementById("game").style.display="none";
+  var totalStars=0,fastest=null,progress=1;
+  Object.keys(save.stars).forEach(function(k){totalStars+=save.stars[k];
+    progress=Math.max(progress,parseInt(k,10)+2);});
+  Object.keys(save.best).forEach(function(k){
+    if(fastest===null||save.best[k]<fastest)fastest=save.best[k];});
+  document.getElementById("rankProgress").textContent=
+    "第 "+Math.min(progress,CHAPTERS.length*LEVELS_PER)+" 关";
+  document.getElementById("rankStars").textContent=totalStars+" ★";
+  document.getElementById("rankFast").textContent=
+    fastest===null?"—":fastest.toFixed(1)+" 秒";
+  var tabs="";
+  CHAPTERS.forEach(function(c,ch){
+    tabs+="<button class='chTab"+(ch===mapChapter?" on":"")+
+      "' data-ch='"+ch+"'>"+c.name.split("·")[1].trim()+
+      (chapterUnlocked(ch)?"":" 🔒")+"</button>";
+  });
+  document.getElementById("chTabs").innerHTML=tabs;
+  Array.prototype.forEach.call(document.querySelectorAll(".chTab"),function(el){
+    el.onclick=function(){mapChapter=+el.dataset.ch;renderMap();};
+  });
+  var ch=mapChapter,c=CHAPTERS[ch],unlocked=chapterUnlocked(ch);
+  var html="<div class='chapter'><h2>"+c.name+"</h2><span>"+c.desc+" · "+
+    chapterStars(ch)+"/"+(LEVELS_PER*3)+" ★"+
+    (unlocked?"":" · 集满上一章 60% 星数解锁")+"</span></div>";
+  ZONES[ch].forEach(function(zone,zi){
+    html+="<div class='zone'>"+zone.name+"<span>第 "+
+      (zi*ZONE_PER+1)+"–"+((zi+1)*ZONE_PER)+" 关</span></div>";
+    html+="<div class='levels'>";
+    for(var i=0;i<ZONE_PER;i++){
+      var lv=zi*ZONE_PER+i,id=levelId(ch,lv),st=save.stars[id]||0;
+      var open=levelUnlocked(ch,lv),cfg2=levelConfig(ch,lv);
+      html+="<div class='lv"+(open?"":" locked")+(cfg2.boss?" boss":"")+
+        "' data-ch='"+ch+"' data-lv='"+lv+"'>"+
+        "<span class='num'>"+(open?(cfg2.boss?"考":(lv+1)):"🔒")+"</span>"+
+        "<span class='stars'>"+("★".repeat(st)+"☆".repeat(3-st))+"</span>"+
+        "<span class='best'>"+(save.best[id]?save.best[id].toFixed(1)+"秒":"")+"</span></div>";
+    }
+    html+="</div>";
+  });
+  document.getElementById("chapters").innerHTML=html;
+  Array.prototype.forEach.call(document.querySelectorAll(".lv"),function(el){
+    el.onclick=function(){
+      var c2=+el.dataset.ch,l2=+el.dataset.lv;
+      if(levelUnlocked(c2,l2))startLevel(c2,l2);
+    };
+  });
+}
+
+/* ===== 山河图：省级词库（人/食/景/物/城） ===== */
+var GEO_CATS=["名人","美食","风景","物产","城市"];
+var PROVINCES=[
+ {name:"湖北",open:1,cats:[
+  "屈原 李时珍 张之洞 毕昇 王昭君 孟浩然",
+  "热干面 豆皮 武昌鱼 莲藕汤 孝感米酒 周黑鸭",
+  "黄鹤楼 东湖 三峡 神农架 武当山 恩施大峡谷",
+  "茶叶 莲藕 小龙虾 柑橘 蜂蜜 板栗",
+  "武汉 宜昌 襄阳 荆州 黄冈 十堰"]},
+ {name:"四川",open:1,cats:[
+  "李白 苏轼 杜甫 诸葛亮 司马相如 巴金",
+  "火锅 麻婆豆腐 回锅肉 担担面 夫妻肺片 钟水饺",
+  "九寨沟 峨眉山 青城山 都江堰 稻城亚丁 乐山大佛",
+  "大熊猫 蜀绣 川茶 花椒 郫县豆瓣 泸州老窖",
+  "成都 绵阳 乐山 自贡 南充 宜宾"]},
+ {name:"陕西",open:1,cats:[
+  "秦始皇 汉武帝 唐太宗 司马迁 张骞 白居易",
+  "肉夹馍 凉皮 羊肉泡馍 臊子面 胡辣汤 甑糕",
+  "兵马俑 华山 大雁塔 壶口瀑布 城墙 华清池",
+  "苹果 红枣 核桃 石榴 葡萄 猕猴桃",
+  "西安 宝鸡 咸阳 延安 汉中 榆林"]},
+ {name:"江苏",open:1,cats:[
+  "苏轼 范仲淹 郑板桥 吴承恩 施耐庵 刘禹锡",
+  "盐水鸭 松鼠鳜鱼 阳春面 蟹黄汤包 鸭血粉丝 无锡排骨",
+  "苏州园林 瘦西湖 中山陵 夫子庙 太湖 周庄",
+  "丝绸 紫砂壶 碧螺春 大闸蟹 云锦 刺绣",
+  "南京 苏州 无锡 常州 徐州 南通"]},
+ {name:"浙江",open:1,cats:[
+  "鲁迅 王羲之 陆游 沈括 蔡元培 徐志摩",
+  "西湖醋鱼 东坡肉 龙井虾仁 片儿川 定胜糕 宁波汤圆",
+  "西湖 千岛湖 普陀山 乌镇 雁荡山 天一阁",
+  "龙井茶 丝绸 青瓷 杨梅 黄酒 竹编",
+  "杭州 宁波 温州 绍兴 嘉兴 金华"]},
+ {name:"山东",open:1,cats:[
+  "孔子 孟子 孙子 王羲之 李清照 蒲松龄",
+  "煎饼果子 德州扒鸡 九转大肠 糖醋鲤鱼 锅贴 周村烧饼",
+  "泰山 曲阜三孔 趵突泉 蓬莱阁 崂山 栈桥",
+  "苹果 大葱 花生 樱桃 阿胶 潍坊风筝",
+  "济南 青岛 烟台 潍坊 济宁 临沂"]},
+ {name:"湖南",open:1,cats:[
+  "屈原 曾国藩 左宗棠 齐白石 沈从文 周敦颐",
+  "臭豆腐 剁椒鱼头 毛氏红烧肉 米粉 糖油粑粑 酱板鸭",
+  "张家界 岳麓山 橘子洲 凤凰古城 衡山 岳阳楼",
+  "湘绣 茶叶 辣椒 莲子 柑橘 竹器",
+  "长沙 株洲 湘潭 岳阳 常德 衡阳"]},
+ {name:"广东",open:1,cats:[
+  "孙中山 梁启超 黄飞鸿 容闳 詹天佑 关汉卿",
+  "早茶 肠粉 白切鸡 烧鹅 双皮奶 煲仔饭",
+  "广州塔 白云山 丹霞山 开平碉楼 西樵山", "荔枝 龙眼 茶叶 凉茶 陶瓷 玉雕",
+  "广州 深圳 佛山 东莞 珠海 汕头"]},
+ {name:"北京"},{name:"天津"},{name:"河北"},{name:"山西"},
+ {name:"内蒙古"},{name:"辽宁"},{name:"吉林"},{name:"黑龙江"},
+ {name:"上海"},{name:"安徽"},{name:"福建"},{name:"江西"},
+ {name:"河南"},{name:"广西"},{name:"海南"},{name:"重庆"},
+ {name:"贵州"},{name:"云南"},{name:"西藏"},{name:"甘肃"},
+ {name:"青海"},{name:"宁夏"},{name:"新疆"},{name:"台湾"},
+ {name:"香港"},{name:"澳门"}
+];
+PROVINCES.forEach(function(p){
+  if(p.cats)p.cats=p.cats.map(function(str){
+    return str.split(" ").filter(function(w){return w.length<=4;});});
+});
+function geoWords(prov,cat){return PROVINCES[prov].cats[cat];}
+function geoLit(prov){
+  for(var i=0;i<5;i++)if(!(save.geoStars||{})[prov+"-"+i])return false;
+  return true;
+}
+var geoProv=null;
+function renderGeo(){
+  document.getElementById("map").style.display="none";
+  document.getElementById("game").style.display="none";
+  var box=document.getElementById("geo");box.style.display="block";
+  document.getElementById("tabMain").className="modeTab";
+  document.getElementById("tabGeo").className="modeTab on";
+  var lit=0;
+  PROVINCES.forEach(function(p,i){if(p.open&&geoLit(i))lit++;});
+  if(geoProv===null){
+    var html="<div class='chapter'><h2>山河图</h2><span>点亮省份 "+
+      lit+" / 34 · 打完一省五关点亮地图</span></div><div id='provGrid'>";
+    PROVINCES.forEach(function(p,i){
+      var done=0;
+      for(var c=0;c<5;c++)if((save.geoStars||{})[i+"-"+c])done++;
+      html+="<div class='prov"+(p.open?(geoLit(i)?" lit":""):" locked")+
+        "' data-prov='"+i+"'><div class='pname'>"+p.name+"</div>"+
+        "<div class='pstat'>"+(p.open?(geoLit(i)?"★ 已点亮":done+" / 5 关"):"即将开放")+
+        "</div></div>";
+    });
+    html+="</div>";
+    box.innerHTML=html;
+    Array.prototype.forEach.call(box.querySelectorAll(".prov"),function(el){
+      el.onclick=function(){
+        var i=+el.dataset.prov;
+        if(PROVINCES[i].open){geoProv=i;renderGeo();}
+      };
+    });
+  }else{
+    var p=PROVINCES[geoProv];
+    var html2="<button id='backBtn2' style='cursor:pointer;background:transparent;"+
+      "border:none;color:#6b543a;font-size:16px;letter-spacing:2px;"+
+      "font-family:inherit;padding:14px 0 0'>← 返回山河图</button>"+
+      "<div class='chapter'><h2>"+p.name+"</h2><span>"+
+      (geoLit(geoProv)?"★ 已点亮":"打完五关点亮"+p.name)+"</span></div>";
+    GEO_CATS.forEach(function(cat,ci){
+      var st=(save.geoStars||{})[geoProv+"-"+ci]||0;
+      html2+="<div class='catRow' data-cat='"+ci+"'>"+
+        "<span class='catName'>"+cat+"</span>"+
+        "<span class='catDesc'>"+geoWords(geoProv,ci).slice(0,3).join(" · ")+"…</span>"+
+        "<span class='catStars'>"+"★".repeat(st)+"☆".repeat(3-st)+"</span></div>";
+    });
+    box.innerHTML=html2;
+    document.getElementById("backBtn2").onclick=function(){
+      geoProv=null;renderGeo();};
+    Array.prototype.forEach.call(box.querySelectorAll(".catRow"),function(el){
+      el.onclick=function(){startGeoLevel(geoProv,+el.dataset.cat);};
+    });
+  }
+  window.scrollTo(0,0);
+}
+function startGeoLevel(prov,cat){
+  cfg={ch:-1,lv:cat,type:"geo",prov:prov,cat:cat,n:5,goal:4,time:90,
+    boss:false,zone:PROVINCES[prov].name+" · "+GEO_CATS[cat],star3:40};
+  done=0;mistakes=0;left=cfg.time;elapsed=0;picked=[];lock=false;
+  props={hint:1,shuffle:1,time:1};hintCells={};
+  document.getElementById("geo").style.display="none";
+  document.getElementById("game").style.display="block";
+  document.getElementById("result").style.display="none";
+  document.getElementById("fail").style.display="none";
+  document.getElementById("levelName").textContent=cfg.zone;
+  playing=true;initBoard();renderAll("in");refreshMeta();renderProps();
+  window.scrollTo(0,0);
+}
+
+/* ===== 关卡运行 ===== */
+var cfg=null,board=[],picked=[],done=0,mistakes=0,left=0,elapsed=0;
+var playing=false,lock=false,poem=null,poemIdx=0,props=null,hintCells={};
+var COLS=4,ROWS=4;
+function charPool(){
+  if(cfg.type==="geo")return geoWords(cfg.prov,cfg.cat).join("")+FILLER;
+  return cfg.type==="word"?WORDS.join(""):IDIOMS.join("");
+}
+function randomChar(){var p=charPool();
+  return p[Math.floor(rng()*p.length)];}
+function plantWords(n){
+  var list=cfg.type==="geo"?geoWords(cfg.prov,cfg.cat):themedList();
+  var cells=[];
+  for(var r=0;r<ROWS;r++)for(var c=0;c<COLS;c++)cells.push([r,c]);
+  cells=shuffled(cells);
+  var used=0;
+  for(var k=0;k<n&&used<cells.length;k++){
+    var w=list[Math.floor(rng()*list.length)];
+    if(used+w.length>cells.length)break;
+    for(var i=0;i<w.length;i++){
+      board[cells[used][0]][cells[used][1]]=w[i];used++;
+    }
+  }
+}
+function initBoard(){
+  COLS=ROWS=cfg.n;board=[];
+  for(var r=0;r<ROWS;r++){var row=[];
+    for(var c=0;c<COLS;c++)row.push(cfg.type==="word"||cfg.type==="idiom"
+      ?randomChar():FILLER[Math.floor(rng()*FILLER.length)]);
+    board.push(row);}
+  if(cfg.type==="word"||cfg.type==="idiom"||cfg.type==="geo")plantWords(Math.max(3,COLS-1));
+  else plantPoemChars();
+}
+function blankPositions(){
+  var n=poem[1].length,k=n>=7?3:2,pos=[];
+  for(var i=0;i<k;i++)pos.push(Math.floor((i+0.5)*n/k));
+  return pos;
+}
+function targetText(){
+  if(cfg.type==="couplet")return poem[1];
+  if(cfg.type==="fill")
+    return blankPositions().map(function(i){return poem[1][i];}).join("");
+  return null;
+}
+function plantPoemChars(){
+  var chars=targetText().split("");
+  var cells=[];
+  for(var r=0;r<ROWS;r++)for(var c=0;c<COLS;c++)cells.push([r,c]);
+  cells=shuffled(cells);
+  chars.forEach(function(ch,i){board[cells[i][0]][cells[i][1]]=ch;});
+}
+function nextPoem(){
+  poem=POEMS[poemIdx%POEMS.length];poemIdx++;
+  picked=[];initBoard();renderAll("in");
+}
+function startLevel(ch,lv){
+  cfg=levelConfig(ch,lv);
+  done=0;mistakes=0;left=cfg.time;elapsed=0;picked=[];lock=false;
+  props={hint:1,shuffle:1,time:1};hintCells={};
+  poemIdx=Math.floor(rng()*POEMS.length);
+  document.getElementById("map").style.display="none";
+  document.getElementById("game").style.display="block";
+  document.getElementById("result").style.display="none";
+  document.getElementById("fail").style.display="none";
+  document.getElementById("levelName").textContent=
+    CHAPTERS[ch].name.split("·")[1].trim()+" · "+cfg.zone+" 第 "+(lv+1)+" 关"+(cfg.boss?" · 章末大考":"");
+  playing=true;
+  if(cfg.type==="fill"||cfg.type==="couplet")nextPoem();
+  else{initBoard();renderAll("in");}
+  refreshMeta();renderProps();
+  window.scrollTo(0,0);
+}
+function renderAll(anim){
+  renderSlots();renderBoard(anim);
+  document.getElementById("poemUp").textContent=
+    (cfg.type==="fill"||cfg.type==="couplet")?poem[0]+"，":"";
+  document.getElementById("hintLine").textContent=
+    cfg.type==="geo"?"点选字块拼出"+cfg.zone.split("·")[1].trim()+"词，自动消除":
+    cfg.type==="word"?"点选字块拼出词语，自动消除":
+    cfg.type==="idiom"?"点选字块拼出成语，自动消除":
+    cfg.type==="fill"?"点选空缺的字，补全诗句":"点选字块，拼出下一句";
+}
+function renderSlots(wrong){
+  var box=document.getElementById("slots"),html="";
+  if(cfg.type==="word"||cfg.type==="idiom"||cfg.type==="geo"){
+    for(var i=0;i<4;i++){
+      if(i<picked.length)
+        html+="<span class='slot'>"+board[picked[i][0]][picked[i][1]]+"</span>";
+      else html+="<span class='slot empty'>"+(i+1)+"</span>";
+    }
+  }else if(cfg.type==="couplet"){
+    for(var j=0;j<poem[1].length;j++){
+      if(j<picked.length)
+        html+="<span class='slot"+(wrong?" wrong":"")+"'>"+
+          board[picked[j][0]][picked[j][1]]+"</span>";
+      else html+="<span class='slot empty'>"+(j+1)+"</span>";
+    }
+  }else{
+    var pos=blankPositions(),bi=0;
+    for(var k=0;k<poem[1].length;k++){
+      if(pos.indexOf(k)>=0){
+        if(bi<picked.length)
+          html+="<span class='slot"+(wrong?" wrong":"")+"'>"+
+            board[picked[bi][0]][picked[bi][1]]+"</span>";
+        else html+="<span class='slot empty'>"+(bi+1)+"</span>";
+        bi++;
+      }else html+="<span class='given'>"+poem[1][k]+"</span>";
+    }
+  }
+  box.innerHTML=html;
+}
+function renderBoard(anim,popSet){
+  var grid=document.getElementById("grid");
+  grid.style.gridTemplateColumns="repeat("+COLS+",1fr)";
+  grid.style.width="min(94vw,"+(COLS*64)+"px)";
+  grid.innerHTML="";
+  board.forEach(function(row,r){
+    row.forEach(function(ch,c){
+      var el=document.createElement("div");
+      el.className="tile";el.textContent=ch;
+      el.style.fontSize=(COLS<=4?38:COLS===5?32:COLS===6?28:24)+"px";
+      if(anim==="in"){el.classList.add("enter");
+        el.style.animationDelay=((r*COLS+c)*24)+"ms";}
+      if(anim==="flip"){el.classList.add("refreshing");
+        el.style.animationDelay=((c+r)*42)+"ms";}
+      if(picked.some(function(p){return p[0]===r&&p[1]===c;}))
+        el.classList.add("picked");
+      if(hintCells[r+","+c])el.classList.add("hinted");
+      if(popSet&&popSet[r+","+c])el.classList.add("pop");
+      el.onclick=function(){tap(r,c);};
+      grid.appendChild(el);
+    });
+  });
+}
+function refreshMeta(){
+  document.getElementById("goalProg").textContent=done+"/"+cfg.goal;
+  document.getElementById("elapsed").textContent=elapsed.toFixed(1);
+  document.getElementById("clock").textContent=Math.ceil(left);
+  document.getElementById("bar").style.width=
+    Math.max(0,left/cfg.time*100)+"%";
+}
+function toast(s,color){
+  var t=document.getElementById("toast");
+  t.textContent=s;t.style.color=color||"#2e7d5b";
+  clearTimeout(toast._t);
+  toast._t=setTimeout(function(){t.textContent="";},1800);
+}
+var audioCtx=null;
+function blip(f,d){try{
+  audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();
+  var o=audioCtx.createOscillator(),g=audioCtx.createGain();
+  o.type="triangle";o.frequency.value=f;
+  g.gain.setValueAtTime(0.13,audioCtx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001,audioCtx.currentTime+d);
+  o.connect(g);g.connect(audioCtx.destination);
+  o.start();o.stop(audioCtx.currentTime+d);
+}catch(e){}}
+function tap(r,c){
+  if(!playing||lock)return;
+  var idx=-1;
+  picked.forEach(function(p,i){if(p[0]===r&&p[1]===c)idx=i;});
+  if(idx>=0){picked.splice(idx,1);renderSlots();renderBoard();return;}
+  var max=cfg.type==="fill"||cfg.type==="couplet"?targetText().length:4;
+  if(picked.length>=max)return;
+  picked.push([r,c]);blip(500+picked.length*70,0.13);
+  hintCells={};renderSlots();renderBoard();
+  check();
+}
+function check(){
+  var word=picked.map(function(p){return board[p[0]][p[1]];}).join("");
+  if(cfg.type==="word"||cfg.type==="idiom"||cfg.type==="geo"){
+    if(picked.length<2)return;
+    var kind;
+    if(cfg.type==="geo"){
+      var list=geoWords(cfg.prov,cfg.cat);
+      kind=list.indexOf(word)>=0?"geo":null;
+      var isPrefix=list.some(function(w){
+        return w.length>word.length&&w.indexOf(word)===0;});
+      if(kind&&picked.length<4&&isPrefix)return;
+      if(!kind&&picked.length<4&&isPrefix)return;
+    }else{
+      kind=LIBRARY[word];
+      if(cfg.type==="word"&&kind==="成语")kind=null;
+    }
+    if(kind&&picked.length<4&&PREFIXES[word])return;
+    if(!kind&&picked.length<4)return;
+    if(kind)eliminate(word);
+    else failPick("「"+word+"」不在词库");
+  }else{
+    if(picked.length<targetText().length)return;
+    if(word===targetText())poemDone();
+    else failPick("不对，棋盘刷新中…");
+  }
+}
+function eliminate(word){
+  lock=true;done++;blip(880,0.22);
+  setTimeout(function(){blip(1174,0.3);},110);
+  toast("🎉「"+word+"」消除！"+done+"/"+cfg.goal);
+  var popSet={};
+  picked.forEach(function(p){popSet[p[0]+","+p[1]]=1;});
+  renderBoard(null,popSet);refreshMeta();
+  setTimeout(function(){
+    for(var c=0;c<COLS;c++){
+      var stack=[];
+      for(var r=ROWS-1;r>=0;r--)
+        if(!popSet[r+","+c])stack.push(board[r][c]);
+      while(stack.length<ROWS)stack.push(randomChar());
+      for(var r2=ROWS-1;r2>=0;r2--)board[r2][c]=stack[ROWS-1-r2];
+    }
+    plantWords(2);picked=[];lock=false;
+    renderSlots();renderBoard();
+    if(done>=cfg.goal)winLevel();
+  },380);
+}
+function poemDone(){
+  lock=true;done++;blip(880,0.22);
+  setTimeout(function(){blip(1174,0.35);},120);
+  toast("🎉「"+poem[0]+"，"+poem[1]+"」"+poem[2]);
+  var popSet={};
+  picked.forEach(function(p){popSet[p[0]+","+p[1]]=1;});
+  renderBoard(null,popSet);refreshMeta();
+  setTimeout(function(){
+    lock=false;
+    if(done>=cfg.goal)winLevel();else nextPoem();
+  },1500);
+}
+function failPick(msg){
+  mistakes++;left=Math.max(0,left-2);blip(180,0.2);
+  renderSlots(true);toast("✗ "+msg+"，-2 秒","#b03a2a");refreshMeta();
+  lock=true;
+  setTimeout(function(){
+    picked=[];initBoard();
+    renderSlots();renderBoard("flip");lock=false;
+    toast("棋盘已随机刷新，再试一次","#b07a1e");
+  },650);
+}
+function winLevel(){
+  playing=false;
+  var stars=1+(mistakes===0?1:0)+(elapsed<=cfg.star3?1:0);
+  if(cfg.type==="geo"){
+    save.geoStars=save.geoStars||{};
+    var gid=cfg.prov+"-"+cfg.cat;
+    if(stars>(save.geoStars[gid]||0))save.geoStars[gid]=stars;
+  }else{
+    var id=levelId(cfg.ch,cfg.lv);
+    if(stars>(save.stars[id]||0))save.stars[id]=stars;
+    if(!save.best[id]||elapsed<save.best[id])save.best[id]=elapsed;
+  }
+  persist();
+  document.getElementById("bigStars").innerHTML=
+    "★".repeat(stars)+"<span class='off'>"+"★".repeat(3-stars)+"</span>";
+  document.getElementById("resultTitle").textContent=
+    cfg.boss?"章末大考通过！":"过关！";
+  var bandLine="";
+  if(cfg.boss){
+    var band=cfg.bands.filter(function(b){return elapsed<=b.t;})[0]||
+      cfg.bands[cfg.bands.length-1];
+    bandLine="<br><b style='font-size:26px;color:#b03a2a'>"+band.score+
+      " 分 · "+band.grade+"</b><br>评分区间："+
+      cfg.bands.map(function(b){
+        return "≤"+Math.round(b.t)+"秒 "+b.score+"分";}).join(" / ");
+  }
+  document.getElementById("resultLine").innerHTML=
+    "用时 "+elapsed.toFixed(1)+" 秒 · 失误 "+mistakes+" 次"+bandLine+"<br>"+
+    (mistakes===0?"零失误 +1 星 · ":"")+
+    (elapsed<=cfg.star3?"速度达标 +1 星":"三星线 "+cfg.star3+" 秒，再快一点")+
+    (cfg.type==="geo"
+      ?"<br>"+PROVINCES[cfg.prov].name+(geoLit(cfg.prov)?" ★ 已点亮！":" 还差关卡点亮")
+      :"<br>本章星数 "+chapterStars(cfg.ch)+"/"+(LEVELS_PER*3));
+  var hasNext=cfg.type==="geo"?cfg.cat<4:!(cfg.ch===3&&cfg.lv===LEVELS_PER-1);
+  document.getElementById("nextBtn").style.display=hasNext?"":"none";
+  document.getElementById("result").style.display="flex";
+}
+function failLevel(){
+  playing=false;
+  document.getElementById("failLine").innerHTML=
+    "目标 "+done+"/"+cfg.goal+"，还差 "+(cfg.goal-done)+" 个<br>"+
+    (cfg.boss?"章末大考不允许道具与复活，重新挑战吧":"复活续 30 秒继续本关");
+  document.getElementById("reviveBtn").style.display=cfg.boss?"none":"";
+  document.getElementById("fail").style.display="flex";
+}
+setInterval(function(){
+  if(playing){
+    elapsed+=0.1;left-=0.1;
+    if(left<=0){left=0;refreshMeta();failLevel();}
+    else refreshMeta();
+  }
+},100);
+/* ===== 道具 ===== */
+function renderProps(){
+  var boss=cfg&&cfg.boss;
+  ["propHint","propShuffle","propTime"].forEach(function(id){
+    document.getElementById(id).disabled=!!boss;
+  });
+  if(boss){
+    document.querySelectorAll(".prop small").forEach(function(el){
+      el.textContent="大考禁用";});
+    return;
+  }
+  [["propHint","hint"],["propShuffle","shuffle"],["propTime","time"]]
+  .forEach(function(pair){
+    var el=document.getElementById(pair[0]);
+    el.querySelector("small").textContent=
+      props[pair[1]]>0?"免费 "+props[pair[1]]+" 次":"看广告使用";
+  });
+}
+function useProp(kind,fn){
+  if(!playing||lock)return;
+  if(cfg.boss){toast("章末大考不允许使用道具","#b03a2a");return;}
+  if(props[kind]>0){props[kind]--;fn();renderProps();}
+  else{
+    toast("📺 广告播放中…（原型模拟）","#b07a1e");
+    setTimeout(function(){fn();toast("道具已生效");},1200);
+  }
+}
+document.getElementById("propHint").onclick=function(){
+  useProp("hint",function(){
+    hintCells={};
+    if(cfg.type!=="fill"&&cfg.type!=="couplet"){
+      var counts={},pos={};
+      board.forEach(function(row,r){row.forEach(function(ch,c){
+        counts[ch]=(counts[ch]||0)+1;
+        (pos[ch]=pos[ch]||[]).push([r,c]);});});
+      var list=(cfg.type==="geo"?geoWords(cfg.prov,cfg.cat):themedList()).filter(function(w){
+        var need={};
+        for(var i=0;i<w.length;i++){need[w[i]]=(need[w[i]]||0)+1;
+          if((counts[w[i]]||0)<need[w[i]])return false;}
+        return true;});
+      if(!list.length){toast("棋盘刷新中…");initBoard();renderBoard("flip");return;}
+      var w=list[0],used={};
+      w.split("").forEach(function(ch){
+        for(var j=0;j<pos[ch].length;j++){
+          var k=pos[ch][j][0]+","+pos[ch][j][1];
+          if(!used[k]){used[k]=1;hintCells[k]=1;break;}
+        }});
+      toast("💡 可以拼：「"+w+"」","#b07a1e");
+    }else{
+      var target=targetText(),used2={};
+      target.split("").forEach(function(ch){
+        outer:for(var r=0;r<ROWS;r++)for(var c=0;c<COLS;c++){
+          var k=r+","+c;
+          if(board[r][c]===ch&&!used2[k]){used2[k]=1;hintCells[k]=1;break outer;}
+        }});
+      toast("💡 答案字已高亮","#b07a1e");
+    }
+    renderBoard();
+  });
+};
+document.getElementById("propShuffle").onclick=function(){
+  useProp("shuffle",function(){
+    picked=[];initBoard();renderSlots();renderBoard("flip");
+    toast("🔀 棋盘已洗牌");
+  });
+};
+document.getElementById("propTime").onclick=function(){
+  useProp("time",function(){left+=15;refreshMeta();toast("⏰ +15 秒");});
+};
+/* ===== 导航 ===== */
+document.getElementById("backBtn").onclick=function(){
+  playing=false;
+  if(cfg&&cfg.type==="geo")renderGeo();else renderMap();};
+document.getElementById("tabMain").onclick=function(){
+  document.getElementById("geo").style.display="none";
+  document.getElementById("tabMain").className="modeTab on";
+  document.getElementById("tabGeo").className="modeTab";
+  renderMap();};
+document.getElementById("tabGeo").onclick=function(){renderGeo();};
+document.getElementById("mapBtn").onclick=function(){
+  document.getElementById("result").style.display="none";
+  if(cfg&&cfg.type==="geo")renderGeo();else renderMap();};
+document.getElementById("failMapBtn").onclick=function(){
+  document.getElementById("fail").style.display="none";
+  if(cfg&&cfg.type==="geo")renderGeo();else renderMap();};
+document.getElementById("nextBtn").onclick=function(){
+  if(cfg.type==="geo"){startGeoLevel(cfg.prov,cfg.cat+1);return;}
+  var ch=cfg.ch,lv=cfg.lv+1;
+  if(lv>=LEVELS_PER){ch++;lv=0;}
+  if(!levelUnlocked(ch,lv)){
+    document.getElementById("result").style.display="none";
+    renderMap();
+    alert("下一章需要集满本章 60% 星数，先回头刷三星吧");
+    return;
+  }
+  startLevel(ch,lv);
+};
+document.getElementById("reviveBtn").onclick=function(){
+  var btn=this;btn.textContent="📺 广告播放中… 3";
+  var n=3;
+  var t=setInterval(function(){
+    n--;
+    if(n<=0){clearInterval(t);
+      btn.textContent="看广告复活 · +30 秒";
+      document.getElementById("fail").style.display="none";
+      left+=30;playing=true;refreshMeta();toast("复活成功，+30 秒");
+    }else btn.textContent="📺 广告播放中… "+n;
+  },700);
+};
+renderMap();
+var params=new URLSearchParams(location.search);
+if(params.get("demo")==="geo"){
+  save.geoStars={"0-0":3,"0-1":3,"0-2":2,"1-0":3};
+  renderGeo();
+}
+if(params.get("demo")==="board"){startLevel(0,4);}
+if(params.get("demo")==="game"){
+  save.stars={0:3,1:3,2:2,3:3,4:2,5:3,6:3,7:2,8:3,9:2,10:3,11:3};
+  save.best={0:18.2,1:24.5,2:31.0};
+  renderMap();
+  mapChapter=0;renderMap();
+}
+</script>
+</body>
+</html>

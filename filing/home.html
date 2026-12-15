@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>汉字极速消</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{min-height:100vh;color:#2b2118;user-select:none;font-family:"Songti SC","STSong","SimSun",serif;
+background:radial-gradient(ellipse at 15% 8%,rgba(120,170,140,.20),transparent 55%),radial-gradient(ellipse at 88% 92%,rgba(190,90,50,.12),transparent 50%),linear-gradient(160deg,#f7f1e3,#efe4cd)}
+.wrap{max-width:520px;margin:0 auto;padding:16px 16px 96px}
+.player{display:flex;align-items:center;gap:12px;background:rgba(255,252,244,.9);border:1px solid #d8c49c;border-radius:16px;padding:12px 14px}
+.avatar{width:52px;height:52px;border-radius:50%;background:linear-gradient(150deg,#b03a2e,#d96a4a);color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;flex:none}
+.player .pn{font-size:18px;letter-spacing:2px}
+.player .ps{font-size:12px;color:#8a7a63;margin-top:3px;letter-spacing:1px}
+.player .rank{margin-left:auto;text-align:center;background:#fdf3d0;border:1px solid #c9971c;border-radius:10px;padding:6px 12px}
+.player .rank .rt{color:#a87b14;font-size:17px;letter-spacing:3px}
+.player .rank .rs{font-size:11px;color:#8a7a63}
+.stats{display:flex;gap:10px;margin:12px 0}
+.stat{flex:1;background:rgba(255,252,244,.85);border:1px solid #d8c49c;border-radius:12px;padding:10px 6px;text-align:center}
+.stat .sv{font-size:20px;color:#b03a2e}
+.stat .sl{font-size:11px;color:#8a7a63;letter-spacing:2px;margin-top:2px}
+.logo{text-align:center;margin:16px 0 4px}
+.logo .lt{font-size:46px;letter-spacing:14px;text-indent:14px}
+.logo .lt .seal{display:inline-block;background:#b03a2e;color:#fff;font-size:13px;letter-spacing:2px;padding:3px 7px;border-radius:4px;vertical-align:16px;text-indent:0}
+.logo .ls{color:#8a7a63;font-size:13px;letter-spacing:4px;margin-top:4px}
+.daily{display:flex;align-items:center;gap:12px;background:linear-gradient(130deg,#b03a2e,#d96a4a);color:#fff;border-radius:16px;padding:16px;margin:16px 0 12px;cursor:pointer;box-shadow:0 6px 18px rgba(176,58,46,.3)}
+.daily:active{transform:scale(.99)}
+.daily .dt{font-size:21px;letter-spacing:3px}
+.daily .ds{font-size:12px;opacity:.9;margin-top:4px;letter-spacing:1px;line-height:1.6}
+.daily .go{margin-left:auto;background:#fff;color:#b03a2e;border-radius:20px;padding:8px 18px;font-size:15px;letter-spacing:2px;flex:none}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#ffd94a;margin-left:6px;vertical-align:3px}
+.sec{font-size:14px;color:#8a7a63;letter-spacing:4px;margin:16px 2px 10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+.card{background:rgba(255,252,244,.92);border:1px solid #d8c49c;border-radius:16px;padding:18px 15px;cursor:pointer;position:relative;box-shadow:0 2px 8px rgba(90,70,40,.08)}
+.card:active{transform:scale(.98)}
+.card .ct{font-size:22px;letter-spacing:3px}
+.card .cs{font-size:12px;color:#8a7a63;line-height:1.7;margin-top:6px}
+.card .cp{margin-top:10px;font-size:12px;color:#a87b14;letter-spacing:1px}
+.card .bar{height:7px;background:#eadfc6;border-radius:4px;margin-top:5px;overflow:hidden}
+.card .bar i{display:block;height:100%;background:linear-gradient(90deg,#d96a4a,#b03a2e);border-radius:4px}
+.card.wide{grid-column:1/-1;display:flex;align-items:center;gap:14px}
+.card .badge{position:absolute;top:10px;right:10px;background:#b03a2e;color:#fff;font-size:11px;padding:2px 8px;border-radius:10px;letter-spacing:1px}
+.card.soon{opacity:.75}
+.nav{position:fixed;left:0;right:0;bottom:0;background:rgba(253,248,236,.96);border-top:1px solid #d8c49c;display:flex;z-index:9}
+.nav button{flex:1;background:none;border:none;font-family:inherit;padding:10px 0 14px;font-size:14px;letter-spacing:3px;color:#8a7a63;cursor:pointer;position:relative}
+.nav button.on{color:#b03a2e}
+.nav .ndot{position:absolute;top:7px;right:calc(50% - 24px);width:8px;height:8px;border-radius:50%;background:#b03a2e}
+.rankrow{display:flex;align-items:center;gap:12px;background:rgba(255,252,244,.9);border:1px solid #d8c49c;border-radius:12px;padding:13px 15px;margin-bottom:9px}
+.rankrow .no{font-size:19px;color:#a87b14;width:30px;text-align:center}
+.rankrow.me{border-color:#b03a2e;background:#fdf0ec}
+.rankrow .rn{flex:1;letter-spacing:2px}
+.rankrow .rv{color:#b03a2e}
+.tabs{display:flex;gap:8px;margin-bottom:14px}
+.tabs button{flex:1;padding:10px 0;font-family:inherit;font-size:15px;letter-spacing:2px;border:1px solid #c9b48f;background:rgba(255,252,244,.7);border-radius:10px;color:#6b5a43;cursor:pointer}
+.tabs button.on{background:#b03a2e;border-color:#b03a2e;color:#fff}
+.foot{text-align:center;color:#a08c6d;font-size:12px;margin-top:18px;letter-spacing:1px;line-height:1.8}
+h2.page{text-align:center;font-size:26px;letter-spacing:6px;margin:8px 0 14px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<div class="nav" id="nav"></div>
+<script>
+const app=document.getElementById("app"),nav=document.getElementById("nav");
+let page="home",rankTab="progress";
+// 读取各原型存档（同目录打开时共享 localStorage）
+const main=JSON.parse(localStorage.getItem("zixiaoxiao")||"{}");
+const atlas=JSON.parse(localStorage.getItem("shici-atlas")||"{}");
+const totalStars=Object.values(main.stars||{}).reduce((a,b)=>a+(+b||0),0);
+const geoLit=(()=>{const g=main.geoStars||{};const per={};
+  Object.keys(g).forEach(k=>{const p=k.split("-")[0];per[p]=(per[p]||0)+1});
+  return Object.values(per).filter(n=>n>=5).length})();
+const atlasStars=Object.entries(atlas).filter(([k])=>!k.startsWith("fh:"))
+  .reduce((a,[,v])=>a+(+v||0),0);
+const feihuaBest=Math.max(0,...Object.entries(atlas)
+  .filter(([k])=>k.startsWith("fh:")).map(([,v])=>+v||0));
+const today=new Date();
+const dateStr=`${today.getMonth()+1}月${today.getDate()}日`;
+const jieqi="冬至将至 · 每日一题出节气主题";
+function go(url){location.href=url}
+function soon(name){alert(name+" 即将开放，敬请期待")}
+function renderNav(){
+  const items=[["home","首页"],["atlas","图鉴"],["rank","排行"],["me","我的"]];
+  nav.innerHTML=items.map(([k,t])=>
+    `<button class="${page===k?"on":""}" onclick="setPage('${k}')">${t}${k==="home"?'<span class="ndot"></span>':""}</button>`).join("");
+}
+function setPage(p){page=p;render()}
+function setRank(t){rankTab=t;render()}
+function homeHtml(){
+  return `
+  <div class="player">
+    <div class="avatar">字</div>
+    <div><div class="pn">江城子</div><div class="ps">湖北 · 已点亮 ${geoLit}/34 省</div></div>
+    <div class="rank"><div class="rt">秀才</div><div class="rs">段位 1280 分</div></div>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="sv">${totalStars}</div><div class="sl">主线星数</div></div>
+    <div class="stat"><div class="sv">${geoLit}</div><div class="sl">点亮省份</div></div>
+    <div class="stat"><div class="sv">${atlasStars}</div><div class="sl">诗词图鉴星</div></div>
+    <div class="stat"><div class="sv">${feihuaBest}</div><div class="sl">飞花令最佳</div></div>
+  </div>
+  <div class="logo"><div class="lt">汉字极速消<span class="seal">国潮</span></div>
+  <div class="ls">拼 字 成 词 · 消 除 下 落</div></div>
+  <div class="daily" onclick="soon('每日一题')">
+    <div><div class="dt">每日一题<span class="dot"></span></div>
+    <div class="ds">${dateStr} · 全服同题 · ${jieqi}<br>连续打卡 6 天，今日未完成</div></div>
+    <div class="go">开始</div>
+  </div>
+  <div class="sec">闯 关 收 集</div>
+  <div class="grid">
+    <div class="card" onclick="go('汉字极速消.html')">
+      <div class="ct">主线闯关</div>
+      <div class="cs">启蒙 → 进阶 → 博学 → 大儒<br>120 关 · 分区主题 · 章末大考</div>
+      <div class="cp">已得 ${totalStars} 星 / 360 星</div>
+      <div class="bar"><i style="width:${Math.min(100,totalStars/360*100)}%"></i></div>
+    </div>
+    <div class="card" onclick="go('汉字极速消.html')">
+      <div class="ct">山河图</div>
+      <div class="cs">34 省逐个点亮<br>名人 · 美食 · 风景 · 物产 · 城市</div>
+      <div class="cp">已点亮 ${geoLit} 省 / 34 省</div>
+      <div class="bar"><i style="width:${geoLit/34*100}%"></i></div>
+    </div>
+    <div class="card" onclick="go('诗词图鉴.html')">
+      <div class="ct">诗词图鉴</div>
+      <div class="cs">152 联名句 · 朝代 / 诗人 / 主题<br>填空 → 对句 → 逆对句 → 飞花令</div>
+      <div class="cp">图鉴 ${atlasStars} 星 · 飞花令最佳 ${feihuaBest} 句</div>
+      <div class="bar"><i style="width:${Math.min(100,atlasStars/60*100)}%"></i></div>
+    </div>
+    <div class="card soon" onclick="soon('山海图鉴')">
+      <span class="badge">即将开放</span>
+      <div class="ct">主题图鉴</div>
+      <div class="cs">山海异兽 · 神话人物 · 历史长河<br>岁时记 · 非遗 · 颜色雅称</div>
+      <div class="cp">首册「山海异兽」筹备中</div>
+      <div class="bar"><i style="width:0%"></i></div>
+    </div>
+  </div>
+  <div class="sec">竞 技 对 战</div>
+  <div class="grid">
+    <div class="card" onclick="go('PK对战.html')">
+      <div class="ct">个人 PK</div>
+      <div class="cs">1 对 1 同题竞速，先到 5 题<br>段位：童生 → 状元</div>
+      <div class="cp">当前段位 · 秀才</div>
+    </div>
+    <div class="card" onclick="go('PK对战.html')">
+      <span class="badge">周赛进行中</span>
+      <div class="ct">团队 PK</div>
+      <div class="cs">3 对 3 组队竞速，先到 15 题<br>湖北队 vs 四川队</div>
+      <div class="cp">省份周赛 · 胜场计入点亮</div>
+    </div>
+    <div class="card wide" onclick="go('汉字极速消.html')">
+      <div><div class="ct" style="font-size:19px">限时冲分</div>
+      <div class="cs">90 秒自由拼词冲分 · 好友榜比拼</div></div>
+      <div class="cp" style="margin-left:auto">去冲分 →</div>
+    </div>
+  </div>
+  <div class="foot">原型统一入口 · 各模式进度自动同步显示<br>正式版为小程序单包，模式间无跳转</div>`;
+}
+function atlasHtml(){
+  const books=[
+    ["诗词图鉴","152 联 · 朝代 / 诗人 / 主题 / 飞花令",atlasStars+" 星","诗词图鉴.html"],
+    ["山海异兽","五山经 · 饕餮穷奇毕方精卫","筹备中",""],
+    ["神话人物","创世神 / 天庭 / 西游 / 封神","筹备中",""],
+    ["历史长河","人物 + 事件 · 按朝代推进","筹备中",""],
+    ["岁时记","二十四节气 · 传统节日","赶冬至上线",""],
+    ["非遗技艺","苏绣 · 景泰蓝 · 京剧 · 剪纸","筹备中",""],
+    ["颜色雅称","天青 · 月白 · 朱砂 · 鹅黄","筹备中",""],
+    ["国之重器","天宫 · 蛟龙 · 北斗 · 复兴号","筹备中",""]
+  ];
+  return `<h2 class="page">图 鉴</h2><div class="grid">`+books.map(([t,s,p,url])=>
+    `<div class="card ${url?"":"soon"}" onclick="${url?`go('${url}')`:`soon('${t}')`}">
+     ${url?"":'<span class="badge">即将开放</span>'}
+     <div class="ct" style="font-size:20px">${t}</div><div class="cs">${s}</div>
+     <div class="cp">${p}</div></div>`).join("")+"</div>"+
+    `<div class="foot">图鉴册逐册运营开放 · 集齐一册发徽章</div>`;
+}
+function rankHtml(){
+  const rows=rankTab==="progress"
+    ?[["听雨楼主","大儒 · 312 星"],["青衫客","博学 · 268 星"],["江城子（我）","进阶 · "+totalStars+" 星"],["墨染江南","进阶 · 96 星"],["夜雨寄北","启蒙 · 54 星"]]
+    :[["青衫客","单关最快 18 秒"],["听雨楼主","单关最快 21 秒"],["墨染江南","单关最快 24 秒"],["江城子（我）","单关最快 -- 秒"],["夜雨寄北","单关最快 31 秒"]];
+  return `<h2 class="page">排 行</h2>
+  <div class="tabs">
+    <button class="${rankTab==="progress"?"on":""}" onclick="setRank('progress')">通关榜</button>
+    <button class="${rankTab==="speed"?"on":""}" onclick="setRank('speed')">速度榜</button>
+  </div>`+rows.map(([n,v],i)=>
+    `<div class="rankrow ${n.includes("（我）")?"me":""}"><div class="no">${i+1}</div>
+     <div class="rn">${n}</div><div class="rv">${v}</div></div>`).join("")+
+    `<div class="foot">原型为示意数据 · 正式版分好友榜 / 全服榜<br>速度成绩服务端按种子复算防刷</div>`;
+}
+function meHtml(){
+  return `<h2 class="page">我 的</h2>
+  <div class="player"><div class="avatar">字</div>
+    <div><div class="pn">江城子</div><div class="ps">湖北 · 秀才段位 · 1280 分</div></div></div>
+  <div class="stats">
+    <div class="stat"><div class="sv">${totalStars}</div><div class="sl">主线星数</div></div>
+    <div class="stat"><div class="sv">${geoLit}</div><div class="sl">点亮省份</div></div>
+    <div class="stat"><div class="sv">${atlasStars}</div><div class="sl">图鉴星数</div></div>
+  </div>
+  <div class="grid">
+    <div class="card" onclick="soon('错题本')"><div class="ct" style="font-size:19px">错题本</div>
+      <div class="cs">答错的词与诗联自动收录<br>按遗忘曲线复习</div></div>
+    <div class="card" onclick="soon('徽章墙')"><div class="ct" style="font-size:19px">徽章墙</div>
+      <div class="cs">分区徽章 · 省份徽章<br>诗人卡收集</div></div>
+    <div class="card" onclick="soon('皮肤')"><div class="ct" style="font-size:19px">皮肤</div>
+      <div class="cs">宣纸 / 水墨 / 竹简<br>集星或看广告解锁</div></div>
+    <div class="card" onclick="soon('设置')"><div class="ct" style="font-size:19px">设置</div>
+      <div class="cs">大字模式 · 音效 · 朗读<br>词条纠错反馈</div></div>
+  </div>
+  <div class="foot">原型示意 · 正式版含账号、订阅消息与防沉迷</div>`;
+}
+function render(){
+  renderNav();
+  app.innerHTML=page==="home"?homeHtml():page==="atlas"?atlasHtml():
+    page==="rank"?rankHtml():meHtml();
+  window.scrollTo(0,0);
+}
+const demo=new URLSearchParams(location.search).get("demo");
+if(demo&&["home","atlas","rank","me"].includes(demo))page=demo;
+render();
+</script>
+</body>
+</html>

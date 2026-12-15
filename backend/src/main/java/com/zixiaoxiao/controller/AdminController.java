@@ -1,0 +1,112 @@
+package com.zixiaoxiao.controller;
+
+import com.zixiaoxiao.dto.ApiResult;
+import com.zixiaoxiao.entity.LevelConfig;
+import com.zixiaoxiao.entity.Poem;
+import com.zixiaoxiao.entity.Word;
+import com.zixiaoxiao.repository.LevelConfigRepository;
+import com.zixiaoxiao.repository.PoemRepository;
+import com.zixiaoxiao.repository.ScoreRecordRepository;
+import com.zixiaoxiao.repository.WordRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.Map;
+
+/** 后台管理接口，需请求头 X-Admin-Token */
+@RestController
+@RequestMapping("/api/admin")
+public class AdminController {
+    private final WordRepository words;
+    private final PoemRepository poems;
+    private final LevelConfigRepository levels;
+    private final ScoreRecordRepository scores;
+
+    public AdminController(WordRepository words, PoemRepository poems,
+                           LevelConfigRepository levels, ScoreRecordRepository scores) {
+        this.words = words; this.poems = poems; this.levels = levels; this.scores = scores;
+    }
+
+    @GetMapping("/dashboard")
+    public ApiResult<Map<String, Long>> dashboard() {
+        return ApiResult.ok(Map.of(
+                "words", words.count(),
+                "idioms", words.countByType("IDIOM"),
+                "poems", poems.count(),
+                "levels", levels.count(),
+                "scores", scores.count()));
+    }
+
+    @GetMapping("/words")
+    public ApiResult<Page<Word>> wordPage(@RequestParam(defaultValue = "") String keyword,
+                                          @RequestParam(defaultValue = "0") int page,
+                                          @RequestParam(defaultValue = "20") int size) {
+        return ApiResult.ok(words.findByTextContaining(keyword, PageRequest.of(page, size)));
+    }
+
+    @PostMapping("/words")
+    public ApiResult<Word> createWord(@RequestBody Word w) {
+        w.setId(null);
+        w.setText(w.getText());
+        return ApiResult.ok(words.save(w));
+    }
+
+    @PutMapping("/words/{id}")
+    public ApiResult<Word> updateWord(@PathVariable Long id, @RequestBody Word w) {
+        w.setId(id);
+        w.setText(w.getText());
+        return ApiResult.ok(words.save(w));
+    }
+
+    @DeleteMapping("/words/{id}")
+    public ApiResult<Void> deleteWord(@PathVariable Long id) {
+        words.deleteById(id);
+        return ApiResult.ok(null);
+    }
+
+    /** 批量导入：一行一词 */
+    @PostMapping("/words/import")
+    public ApiResult<Map<String, Integer>> importWords(@RequestBody Map<String, Object> body) {
+        String type = String.valueOf(body.getOrDefault("type", "WORD"));
+        int difficulty = body.get("difficulty") instanceof Number n ? n.intValue() : 1;
+        @SuppressWarnings("unchecked")
+        List<String> lines = (List<String>) body.getOrDefault("lines", List.of());
+        int added = 0;
+        for (String line : lines) {
+            String text = line == null ? "" : line.trim();
+            if (text.isEmpty() || words.existsByTextAndType(text, type)) continue;
+            Word w = new Word();
+            w.setText(text); w.setType(type); w.setDifficulty(difficulty);
+            words.save(w); added++;
+        }
+        return ApiResult.ok(Map.of("added", added, "total", lines.size()));
+    }
+
+    @GetMapping("/poems")
+    public ApiResult<List<Poem>> poemList() { return ApiResult.ok(poems.findAll()); }
+
+    @PostMapping("/poems")
+    public ApiResult<Poem> createPoem(@RequestBody Poem p) {
+        p.setId(null);
+        return ApiResult.ok(poems.save(p));
+    }
+
+    @DeleteMapping("/poems/{id}")
+    public ApiResult<Void> deletePoem(@PathVariable Long id) {
+        poems.deleteById(id);
+        return ApiResult.ok(null);
+    }
+
+    @GetMapping("/levels")
+    public ApiResult<List<LevelConfig>> levelList() {
+        return ApiResult.ok(levels.findByEnabledTrueOrderByLevelNoAsc());
+    }
+
+    @PutMapping("/levels/{id}")
+    public ApiResult<LevelConfig> updateLevel(@PathVariable Long id, @RequestBody LevelConfig lv) {
+        lv.setId(id);
+        return ApiResult.ok(levels.save(lv));
+    }
+}

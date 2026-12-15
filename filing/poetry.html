@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>汉字极速消 · 对句 / 填空</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{min-height:100vh;color:#2b2118;user-select:none;
+    font-family:"Songti SC","STSong","SimSun",serif;
+    background:
+      radial-gradient(ellipse at 15% 8%,rgba(120,170,140,.20),transparent 55%),
+      radial-gradient(ellipse at 88% 92%,rgba(190,90,50,.12),transparent 50%),
+      #f3ead8;}
+  body::before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.45;
+    background-image:radial-gradient(rgba(120,90,50,.13) 1px,transparent 1px);
+    background-size:5px 5px;}
+  #wrap{max-width:560px;margin:0 auto;padding:22px 18px 36px;position:relative}
+  header{display:flex;justify-content:space-between;align-items:flex-start}
+  h1{font-size:44px;line-height:1.05;font-weight:900;letter-spacing:4px}
+  h1 small{display:block;font-size:14px;letter-spacing:7px;color:#8a6f4d;
+    margin-top:8px;font-weight:400}
+  .seal{width:62px;height:62px;flex:none;background:#b03a2a;color:#fdf6e9;
+    border-radius:8px;display:flex;align-items:center;justify-content:center;
+    font-size:20px;font-weight:700;transform:rotate(4deg);
+    box-shadow:0 4px 14px rgba(160,50,30,.35);text-align:center;line-height:1.25}
+  #tabs{display:flex;gap:10px;margin:22px 0 6px}
+  .tab{flex:1;cursor:pointer;text-align:center;padding:12px 0;font-size:18px;
+    letter-spacing:4px;border:1.5px solid rgba(150,115,70,.55);border-radius:10px;
+    color:#6b543a;background:rgba(255,252,244,.6);font-family:inherit}
+  .tab.on{background:#2e7d5b;color:#fdf6e9;border-color:#2e7d5b;font-weight:700}
+  #meta{display:flex;justify-content:space-between;margin:16px 2px 4px;
+    font-size:16px;color:#6b543a;letter-spacing:2px}
+  #meta b{color:#b03a2a;font-size:20px}
+  #poemCard{margin:18px 0 6px;background:rgba(255,252,244,.8);
+    border:1px solid rgba(150,115,70,.45);border-radius:14px;
+    padding:26px 18px 22px;text-align:center;
+    box-shadow:0 6px 20px rgba(120,90,50,.14)}
+  #poemTitle{font-size:15px;letter-spacing:4px;color:#8a6f4d;margin-bottom:16px}
+  .line{display:flex;justify-content:center;gap:7px;align-items:center;
+    margin:9px 0;flex-wrap:wrap}
+  .ch{width:52px;height:52px;display:flex;align-items:center;justify-content:center;
+    font-size:32px;font-weight:900;color:#33261a}
+  .ch.punct{width:22px;font-size:26px;color:#8a6f4d}
+  .slot{width:52px;height:52px;display:flex;align-items:center;justify-content:center;
+    font-size:32px;font-weight:900;color:#b03a2a;background:#fffdf6;
+    border:1.5px solid rgba(176,58,42,.55);border-radius:10px;
+    box-shadow:0 4px 0 rgba(176,58,42,.25)}
+  .slot.empty{color:rgba(150,115,70,.45);background:rgba(255,252,244,.45);
+    border:1.5px dashed rgba(150,115,70,.6);box-shadow:none;
+    font-size:20px;font-weight:400}
+  .slot.wrong{animation:shake .35s;background:rgba(176,58,42,.16)}
+  @keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+  @keyframes tileIn{from{opacity:0;transform:rotateY(90deg) scale(.55)}
+    to{opacity:1;transform:rotateY(0) scale(1)}}
+  @keyframes tileFlip{0%{transform:rotateY(0) scale(1)}
+    50%{transform:rotateY(90deg) scale(.7)}
+    100%{transform:rotateY(0) scale(1)}}
+  @keyframes slotPop{0%{transform:scale(.6)}60%{transform:scale(1.18)}
+    100%{transform:scale(1)}}
+  .tile.enter{animation:tileIn .45s both}
+  .tile.refreshing{animation:tileFlip .55s both}
+  .slot:not(.empty){animation:slotPop .3s both}
+  #hintLine{text-align:center;font-size:14px;color:#8a6f4d;letter-spacing:2px;
+    min-height:22px;margin-top:12px}
+  #grid{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;
+    margin:12px auto 0;width:min(94vw,400px)}
+  .tile{position:relative;aspect-ratio:1;display:flex;align-items:center;
+    justify-content:center;background:linear-gradient(180deg,#fffdf6,#f6ecd6);
+    border:1px solid rgba(150,115,70,.4);border-radius:11px;cursor:pointer;
+    font-size:32px;color:#33261a;box-shadow:0 3px 0 rgba(150,115,70,.35);
+    transition:transform .15s,background .15s,color .15s,opacity .3s}
+  .tile:active{transform:scale(.92)}
+  .tile.picked{background:#b03a2a;color:#fdf6e9;border-color:#b03a2a;
+    transform:scale(1.08) rotate(-3deg);font-weight:900}
+  .tile.gone{opacity:0;transform:scale(1.4) rotate(8deg);pointer-events:none}
+  #toast{text-align:center;min-height:34px;margin-top:18px;font-size:19px;
+    color:#2e7d5b;letter-spacing:2px;font-weight:700;line-height:1.6}
+  #appreciate{display:none;margin:6px auto 0;max-width:480px;text-align:center;
+    font-size:16px;line-height:1.9;color:#6b543a;letter-spacing:2px;
+    background:rgba(46,125,91,.1);border:1px solid rgba(46,125,91,.4);
+    border-radius:12px;padding:14px 20px}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <header>
+    <h1>汉字极速消<small>对 句 填 空 · 诗 意 消 除</small></h1>
+    <div class="seal">诗情<br>画意</div>
+  </header>
+  <div id="tabs">
+    <div class="tab" id="stageFill">填空阶段</div>
+    <div class="tab" id="stageCouplet">对句阶段</div>
+  </div>
+  <div id="meta">
+    <span>第 <b id="round">1</b> 题</span>
+    <span>得分 <b id="score">0</b></span>
+    <span>本题 <b id="clock">0.0</b> 秒</span>
+  </div>
+  <div id="poemCard">
+    <div id="poemTitle"></div>
+    <div id="poemLines"></div>
+  </div>
+  <div id="hintLine"></div>
+  <div id="grid"></div>
+  <div id="toast"></div>
+  <div id="appreciate"></div>
+</div>
+
+<script>
+"use strict";
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;
+  var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;
+  return((t^t>>>14)>>>0)/4294967296;}}
+var params=new URLSearchParams(location.search);
+var rng=mulberry32(parseInt(params.get("seed")||20261214,10));
+
+/* 诗库：上句 / 下句 / 出处 / 赏析 */
+var POEMS=[
+ {up:"床前明月光",down:"疑是地上霜",src:"李白《静夜思》",note:"月光洒在床前，好像地上泛起的白霜。"},
+ {up:"白日依山尽",down:"黄河入海流",src:"王之涣《登鹳雀楼》",note:"夕阳依傍西山落下，黄河向东海奔流。"},
+ {up:"春眠不觉晓",down:"处处闻啼鸟",src:"孟浩然《春晓》",note:"春夜酣睡不知天亮，到处是鸟儿的啼鸣。"},
+ {up:"举头望明月",down:"低头思故乡",src:"李白《静夜思》",note:"抬头望月，低头思乡，千古乡愁一句道尽。"},
+ {up:"欲穷千里目",down:"更上一层楼",src:"王之涣《登鹳雀楼》",note:"想看得更远，就要站得更高。"},
+ {up:"飞流直下三千尺",down:"疑是银河落九天",src:"李白《望庐山瀑布》",note:"瀑布飞泻而下，仿佛银河从天而降。"},
+ {up:"停车坐爱枫林晚",down:"霜叶红于二月花",src:"杜牧《山行》",note:"经霜的枫叶，比二月的春花还要红艳。"},
+ {up:"海内存知己",down:"天涯若比邻",src:"王勃《送杜少府之任蜀州》",note:"四海之内有知己，天涯远隔也如近邻。"},
+ {up:"山重水复疑无路",down:"柳暗花明又一村",src:"陆游《游山西村》",note:"绝境之处，往往藏着转机。"},
+ {up:"不识庐山真面目",down:"只缘身在此山中",src:"苏轼《题西林壁》",note:"当局者迷，旁观者清。"},
+ {up:"落霞与孤鹜齐飞",down:"秋水共长天一色",src:"王勃《滕王阁序》",note:"晚霞与孤鹜同飞，秋水与长天一色。"},
+ {up:"黄鹤一去不复返",down:"白云千载空悠悠",src:"崔颢《黄鹤楼》",note:"黄鹤飞去不再回，白云千年悠悠飘荡。"}
+];
+var FILLER="山水风月花鸟云天江河湖海春夏秋冬梅兰竹菊松柏桃李日星辰光影声色香梦心情感怀思念望归来去行坐卧立言笑哭歌舞书画琴棋诗酒茶";
+var FILL_ROUNDS=4;
+var mode="fill";
+var round=0,score=0,poem=null,answer="",picked=[],board=[],lock=false;
+var roundStart=Date.now(),timer=null;
+
+function shuffled(a){a=a.slice();
+  for(var i=a.length-1;i>0;i--){var j=Math.floor(rng()*(i+1));
+    var t=a[i];a[i]=a[j];a[j]=t;}return a;}
+
+function newRound(){
+  mode=round<FILL_ROUNDS?"fill":"couplet";
+  document.getElementById("stageFill").className="tab"+(mode==="fill"?" on":"");
+  document.getElementById("stageCouplet").className="tab"+(mode==="couplet"?" on":"");
+  document.getElementById("stageFill").textContent=
+    "填空阶段 "+Math.min(round+1,FILL_ROUNDS)+"/"+FILL_ROUNDS;
+  document.getElementById("stageCouplet").textContent=
+    mode==="couplet"?("对句阶段 第"+(round-FILL_ROUNDS+1)+"题"):"对句阶段";
+  poem=POEMS[round%POEMS.length];
+  picked=[];lock=false;roundStart=Date.now();
+  document.getElementById("round").textContent=round+1;
+  document.getElementById("appreciate").style.display="none";
+  document.getElementById("toast").textContent="";
+  var blanks;
+  if(mode==="couplet"){
+    answer=poem.down;blanks=answer.length;
+    document.getElementById("poemTitle").textContent="— 对句 · 点出下一句 —";
+    document.getElementById("hintLine").textContent="在下方字块中按顺序点出下句";
+  }else{
+    /* 填空：整联展示，挖掉下句的 3 个字（5 言挖 2、7 言挖 3） */
+    answer=poem.down;
+    blanks=answer.length>=7?3:2;
+    document.getElementById("poemTitle").textContent="— 填空 · 补全诗句 —";
+    document.getElementById("hintLine").textContent="在下方字块中按顺序点出空缺的字";
+  }
+  /* 棋盘 5×5：答案字 + 干扰字 */
+  var needChars;
+  if(mode==="couplet")needChars=answer.split("");
+  else needChars=blankChars();
+  var cells=needChars.slice();
+  while(cells.length<25)
+    cells.push(FILLER[Math.floor(rng()*FILLER.length)]);
+  board=shuffled(cells);
+  renderPoem();renderBoard(null,"in");
+}
+function blankPositions(){
+  /* 填空位置：均匀挖空，避免相邻全挖 */
+  var n=answer.length,k=n>=7?3:2,pos=[];
+  for(var i=0;i<k;i++)pos.push(Math.floor((i+0.5)*n/k));
+  return pos;
+}
+function blankChars(){
+  return blankPositions().map(function(i){return answer[i];});
+}
+function targetText(){
+  return mode==="couplet"?answer:blankChars().join("");
+}
+function renderPoem(wrong){
+  var html="";
+  function lineUp(){
+    var h="<div class='line'>";
+    poem.up.split("").forEach(function(ch){
+      h+="<span class='ch'>"+ch+"</span>";});
+    h+="<span class='ch punct'>，</span></div>";
+    return h;
+  }
+  function slot(i){
+    var filled=i<picked.length;
+    return "<span class='slot"+(filled?"":" empty")+(wrong?" wrong":"")+"'>"+
+      (filled?board[picked[i]]:(i+1))+"</span>";
+  }
+  if(mode==="couplet"){
+    html+=lineUp();
+    html+="<div class='line'>";
+    for(var i=0;i<answer.length;i++)html+=slot(i);
+    html+="<span class='ch punct'>。</span></div>";
+  }else{
+    html+=lineUp();
+    var pos=blankPositions(),bi=0;
+    html+="<div class='line'>";
+    for(var j=0;j<answer.length;j++){
+      if(pos.indexOf(j)>=0){html+=slot(bi);bi++;}
+      else html+="<span class='ch'>"+answer[j]+"</span>";
+    }
+    html+="<span class='ch punct'>。</span></div>";
+  }
+  document.getElementById("poemLines").innerHTML=html;
+}
+function renderBoard(goneSet,anim){
+  var grid=document.getElementById("grid");
+  grid.innerHTML="";
+  board.forEach(function(ch,i){
+    var el=document.createElement("div");
+    el.className="tile";el.textContent=ch;
+    if(anim==="in"){el.classList.add("enter");el.style.animationDelay=(i*28)+"ms";}
+    if(anim==="flip"){el.classList.add("refreshing");
+      el.style.animationDelay=((i%5)+Math.floor(i/5))*45+"ms";}
+    if(picked.indexOf(i)>=0)el.classList.add("picked");
+    if(goneSet&&goneSet[i])el.classList.add("gone");
+    el.onclick=function(){tap(i);};
+    grid.appendChild(el);
+  });
+}
+var audioCtx=null;
+function blip(f,d){try{
+  audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();
+  var o=audioCtx.createOscillator(),g=audioCtx.createGain();
+  o.type="triangle";o.frequency.value=f;
+  g.gain.setValueAtTime(0.14,audioCtx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001,audioCtx.currentTime+d);
+  o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+d);
+}catch(e){}}
+function tap(i){
+  if(lock)return;
+  var idx=picked.indexOf(i);
+  if(idx>=0){picked.splice(idx,1);renderPoem();renderBoard();return;}
+  if(picked.length>=targetText().length)return;
+  picked.push(i);blip(520+picked.length*70,0.14);
+  renderPoem();renderBoard();
+  /* 空格子全部填满后才与词库对比判定，点选过程中不判定、不刷新 */
+  if(picked.length===targetText().length)check();
+}
+function check(){
+  var word=picked.map(function(i){return board[i];}).join("");
+  if(word===targetText()){
+    lock=true;
+    var used=(Date.now()-roundStart)/1000;
+    var gain=Math.max(100,600-Math.floor(used)*20);
+    score+=gain;
+    document.getElementById("score").textContent=score;
+    blip(880,0.25);setTimeout(function(){blip(1174,0.35);},120);
+    var gone={};picked.forEach(function(i){gone[i]=1;});
+    renderBoard(gone);
+    document.getElementById("toast").textContent=
+      "🎉「"+poem.up+"，"+poem.down+"」+"+gain+" 分 · 用时 "+used.toFixed(1)+" 秒";
+    var ap=document.getElementById("appreciate");
+    ap.innerHTML="《"+poem.src.split("《")[1]+" "+poem.src.split("《")[0]+"<br>"+poem.note;
+    ap.style.display="block";
+    setTimeout(function(){round++;newRound();},2600);
+  }else{
+    blip(180,0.2);
+    renderPoem(true);
+    document.getElementById("toast").style.color="#b03a2a";
+    document.getElementById("toast").textContent="✗ 不对，棋盘刷新中…";
+    setTimeout(function(){
+      picked=[];
+      var cells=targetText().split("");
+      while(cells.length<25)
+        cells.push(FILLER[Math.floor(rng()*FILLER.length)]);
+      board=shuffled(cells);
+      renderPoem();renderBoard(null,"flip");
+      var t=document.getElementById("toast");
+      t.textContent="棋盘已随机刷新，再试一次";t.style.color="#b07a1e";
+      setTimeout(function(){t.textContent="";t.style.color="#2e7d5b";},1400);
+    },700);
+  }
+}
+function setMode(m){round=0;newRound();}
+timer=setInterval(function(){
+  document.getElementById("clock").textContent=
+    ((Date.now()-roundStart)/1000).toFixed(1);
+},100);
+newRound();
+if(params.get("demo")==="1"){
+  /* 截图演示：自动点对前几个字 */
+  setTimeout(function(){
+    var target=targetText(),used={},n=Math.min(3,target.length-1);
+    for(var k=0;k<n;k++){
+      for(var i=0;i<board.length;i++){
+        if(board[i]===target[k]&&!used[i]){used[i]=1;picked.push(i);break;}
+      }
+    }
+    renderPoem();renderBoard();
+  },300);
+}
+</script>
+</body>
+</html>

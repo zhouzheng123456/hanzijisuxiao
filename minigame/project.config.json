@@ -1,0 +1,18 @@
+{
+  "description": "汉字极速消微信小游戏",
+  "packOptions": {
+    "ignore": []
+  },
+  "setting": {
+    "urlCheck": true,
+    "es6": true,
+    "enhance": true,
+    "postcss": true,
+    "minified": true
+  },
+  "compileType": "game",
+  "libVersion": "3.4.0",
+  "appid": "wx1e5b9aeab8ef9ad4",
+  "projectname": "汉字极速消",
+  "condition": {}
+}

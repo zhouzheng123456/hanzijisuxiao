@@ -1,0 +1,14 @@
+# 构建产物
+target/
+node_modules/
+dist/
+
+# 本地启动脚本（含数据库密码/密钥，禁止提交）
+start-local.bat
+.env
+
+# 日志与系统文件
+*.log
+.DS_Store
+.idea/
+*.iml

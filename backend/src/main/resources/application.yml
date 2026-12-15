@@ -1,0 +1,31 @@
+server:
+  port: 8080
+spring:
+  application:
+    name: zixiaoxiao
+  datasource:
+    # 本地开发默认连本机 MySQL（库 hanzijisuxiao，不存在自动建）；
+    # 密码只从环境变量 DB_PASSWORD 读（本地用项目根目录 start-local.bat 设置），不要写进本文件。
+    # 生产用 DB_URL / DB_USER / DB_PASSWORD 环境变量覆盖。
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/hanzijisuxiao?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true}
+    username: ${DB_USER:root}
+    password: ${DB_PASSWORD:}
+    driver-class-name: ${DB_DRIVER:com.mysql.cj.jdbc.Driver}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+  jackson:
+    default-property-inclusion: non_null
+  data:
+    # Redis 预留配置：当前 pom 未引入 spring-boot-starter-data-redis，
+    # 以下配置暂不生效；将来加依赖后（排行榜缓存/每日种子等）直接可用。
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+app:
+  # 后台管理令牌，生产必须用环境变量覆盖
+  admin-token: ${ADMIN_TOKEN:dev-admin-token}
+  wx:
+    appid: ${WX_APPID:}
+    secret: ${WX_SECRET:}
