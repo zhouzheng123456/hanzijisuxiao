@@ -3,10 +3,12 @@ package com.zixiaoxiao.service;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zixiaoxiao.entity.Figure;
+import com.zixiaoxiao.entity.GeoWord;
 import com.zixiaoxiao.entity.LevelConfig;
 import com.zixiaoxiao.entity.Poem;
 import com.zixiaoxiao.entity.Word;
 import com.zixiaoxiao.repository.FigureRepository;
+import com.zixiaoxiao.repository.GeoWordRepository;
 import com.zixiaoxiao.repository.LevelConfigRepository;
 import com.zixiaoxiao.repository.PoemRepository;
 import com.zixiaoxiao.repository.WordRepository;
@@ -22,7 +24,7 @@ import java.util.Set;
 
 /**
  * 词库种子增量同步：每次启动把 seed 里库中尚不存在的词/诗补进去
- * （当前 881 成语 + 1077 词语 + 1132 联诗词 + 986 位历史人物），已有记录不改、不重复插，
+ * （当前 881 成语 + 1077 词语 + 1132 联诗词 + 986 位历史人物 + 237 个山河图词），已有记录不改、不重复插，
  * 后台停用（enabled=false）的记录也不会被重新启用；120 关配置仅空库时导入。
  * 注意：在后台直接删除种子词，下次启动会被重新补回，要下架请用停用。
  */
@@ -32,11 +34,13 @@ public class SeedService implements CommandLineRunner {
     private final PoemRepository poems;
     private final LevelConfigRepository levels;
     private final FigureRepository figures;
+    private final GeoWordRepository geoWords;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public SeedService(WordRepository words, PoemRepository poems, LevelConfigRepository levels,
-                       FigureRepository figures) {
+                       FigureRepository figures, GeoWordRepository geoWords) {
         this.words = words; this.poems = poems; this.levels = levels; this.figures = figures;
+        this.geoWords = geoWords;
     }
 
     @Override
@@ -78,6 +82,19 @@ public class SeedService implements CommandLineRunner {
                 f.setIdentity(str(r, 2)); f.setIntro(str(r, 3));
                 f.setRarity(str(r, 4)); f.setKeyword(str(r, 5));
                 figures.save(f);
+            }
+        }
+        // 山河图词库增量同步：按省份+词判重，只补缺失
+        Set<String> existingGeo = new HashSet<>();
+        geoWords.findAll().forEach(g -> existingGeo.add(g.getProvince() + "|" + g.getText()));
+        try (InputStream in = new ClassPathResource("seed/geo.json").getInputStream()) {
+            List<List<Object>> rows = mapper.readValue(in, new TypeReference<>() {});
+            for (List<Object> r : rows) {
+                String province = str(r, 0), text = str(r, 2);
+                if (province == null || text == null || !existingGeo.add(province + "|" + text)) continue;
+                GeoWord g = new GeoWord();
+                g.setProvince(province); g.setCategory(str(r, 1)); g.setText(text);
+                geoWords.save(g);
             }
         }
         if (levels.count() == 0) {

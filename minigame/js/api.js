@@ -29,5 +29,8 @@ module.exports = {
   figures: (dynasty) => request('/api/game/figures' + (dynasty ? '?dynasty=' + encodeURIComponent(dynasty) : '')),
   dynasties: () => request('/api/game/figures/dynasties'),
   collectFigure: (openid, figureId) => request('/api/game/figures/collect', 'POST', { openid, figureId }),
-  collected: (openid) => request('/api/game/figures/collected?openid=' + encodeURIComponent(openid))
+  collected: (openid) => request('/api/game/figures/collected?openid=' + encodeURIComponent(openid)),
+  // 山河图词库
+  geo: (province) => request('/api/game/geo' + (province ? '?province=' + encodeURIComponent(province) : '')),
+  geoProvinces: () => request('/api/game/geo/provinces')
 }

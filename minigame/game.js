@@ -2,6 +2,7 @@
 // 闭环：wx.login -> 拉关卡/词库 -> 组棋盘游玩 -> 回传进度与成绩 -> 排行榜
 const api = require('./js/api')
 const fallback = require('./js/fallback')
+const GEO = require('./js/geo')
 
 const canvas = wx.createCanvas()
 const ctx = canvas.getContext('2d')
@@ -36,7 +37,7 @@ const state = {
   rankRows: [],
   online: false,
   // 消消玩法共用（闯关 / 历史人物）
-  mode: 'level',          // level | atlas | daily
+  mode: 'level',          // level | atlas | daily | poem | geo | pk
   playWords: [],          // 当前玩法可拼词（闯关=词库，历史人物=人名）
   playWordSet: new Set(),
   boardSize: 4,
@@ -49,6 +50,10 @@ const state = {
   atlasPopup: null,       // 人物卡弹层（暂停计时）
   seededWords: [],        // 本局棋盘已种入的词（典故提示从中选）
   atlasHint: null,        // 当前典故提示对应的人物
+  popup: null,            // 通用卡片弹层 {title, sub, body, foot, btn, onClose}（暂停计时）
+  poemQueue: [], poemIdx: 0, poemFound: [],
+  geoProv: '', geoWordCat: {}, geoFound: [], geoHintCat: '',
+  pkOpp: 0, pkTimer: null, pkScore: 0, pkDelta: 0,
   progress: { totalStars: 0, currentLevel: 1, levelStars: {} },
   dailyDoneDate: '',
   homeToast: ''
@@ -124,12 +129,14 @@ function resetPlayState() {
   state.result = null
   state.finished = false
   state.tiles = []
+  state.popup = null
+  clearTimeout(state.pkTimer); state.pkTimer = null
 }
 
 function startTimer(onTimeout) {
   clearInterval(state.timer)
   state.timer = setInterval(() => {
-    if (state.finished || state.atlasPopup) return
+    if (state.finished || state.atlasPopup || state.popup) return
     state.timeLeft--
     if (state.timeLeft <= 0) { state.timeLeft = 0; onTimeout() }
     else draw()
@@ -293,7 +300,8 @@ function refillAtlasTiles() {
 }
 
 function onTapTile(i) {
-  if (state.finished || state.atlasPopup) return
+  if (state.finished || state.atlasPopup || state.popup) return
+  if (state.mode === 'poem') return onTapPoemTile(i)
   const at = state.sel.indexOf(i)
   if (at >= 0) state.sel.splice(at, 1)
   else state.sel.push(i)
@@ -305,6 +313,13 @@ function onTapTile(i) {
     state.sel = []
     state.done++
     if (state.mode === 'atlas') return onAtlasEliminate(word)
+    if (state.mode === 'geo') return onGeoEliminate(word)
+    if (state.mode === 'pk') {
+      state.toast = '消除「' + word + '」'
+      refillTiles()
+      if (state.done >= state.target) return finishPk(true)
+      draw(); return
+    }
     state.toast = '消除「' + word + '」'
     refillTiles()
     if (state.done >= state.target) return state.mode==='daily' ? finishDaily(true) : finishLevel(true)
@@ -314,9 +329,12 @@ function onTapTile(i) {
     state.timeLeft = Math.max(0, state.timeLeft - 2)
     state.toast = '未命中，扣 2 秒'
     if (state.mode === 'atlas') { buildBoard(state.boardSize, pickAtlasNames(state.boardSize)); updateAtlasHint() }
+    else if (state.mode === 'geo') { buildBoard(state.boardSize, pickGeoWords()); updateGeoHint() }
     else buildBoard(state.boardSize, state.playWords)
     if (state.timeLeft <= 0) {
-      return state.mode === 'atlas' ? finishAtlasPlay(false) : state.mode==='daily' ? finishDaily(false) : finishLevel(false)
+      return state.mode === 'atlas' ? finishAtlasPlay(false) : state.mode === 'geo' ? finishGeo(false)
+        : state.mode === 'pk' ? finishPk(state.done > state.pkOpp)
+        : state.mode==='daily' ? finishDaily(false) : finishLevel(false)
     }
   }
   draw()
@@ -422,6 +440,205 @@ function finishDaily(win){
   if(win){ state.dailyDoneDate=todayStr(); try{wx.setStorageSync('dailyDoneDate',state.dailyDoneDate)}catch(e){} }
   if(state.online&&state.openid) api.submitScore({openid:state.openid,nickname:'玩家',mode:'DAILY',score:state.done*100+stars*50,timeSec:state.result.used}).catch(()=>{})
   draw()
+}
+
+
+// ---------- 诗词：给上句拼下句，一局3联 / 120秒 ----------
+let poemsCache = null
+const POEM_FALLBACK = [
+  { upperLine:'床前明月光', lowerLine:'疑是地上霜', author:'李白', dynasty:'唐', title:'静夜思', note:'月光洒在床前，仿佛地上泛起一层秋霜。' },
+  { upperLine:'白日依山尽', lowerLine:'黄河入海流', author:'王之涣', dynasty:'唐', title:'登鹳雀楼', note:'落日傍山而没，黄河奔腾入海，气象壮阔。' },
+  { upperLine:'海内存知己', lowerLine:'天涯若比邻', author:'王勃', dynasty:'唐', title:'送杜少府之任蜀州', note:'只要有知己在，四海之内天涯也如近邻。' },
+  { upperLine:'欲穷千里目', lowerLine:'更上一层楼', author:'王之涣', dynasty:'唐', title:'登鹳雀楼', note:'想看得更远，就要再登高一层。' },
+  { upperLine:'春眠不觉晓', lowerLine:'处处闻啼鸟', author:'孟浩然', dynasty:'唐', title:'春晓', note:'春夜酣睡不知天亮，醒来处处鸟鸣。' },
+  { upperLine:'明月几时有', lowerLine:'把酒问青天', author:'苏轼', dynasty:'宋', title:'水调歌头', note:'举杯向青天发问，明月何时才有。' }
+]
+function startPoem() {
+  const begin = (rows) => {
+    const usable = (rows || []).filter((r) => r && r.upperLine && r.lowerLine &&
+      (r.lowerLine.length === 5 || r.lowerLine.length === 7))
+    const pool = usable.length >= 3 ? usable : POEM_FALLBACK
+    resetPlayState()
+    state.mode = 'poem'; state.target = 3; state.timeLeft = 120; state.boardSize = 4
+    state.poemQueue = shuffle(pool).slice(0, 3)
+    state.poemIdx = 0; state.poemFound = []
+    state.playWords = state.words; state.playWordSet = state.wordSet
+    state.screen = 'play'
+    buildPoemBoard()
+    startTimer(() => finishPoem(false))
+    draw()
+  }
+  if (poemsCache) return begin(poemsCache)
+  if (state.online) api.poems().then((rows) => { poemsCache = rows; begin(rows) }).catch(() => begin(null))
+  else begin(null)
+}
+function curPoem() { return state.poemQueue[state.poemIdx] }
+function buildPoemBoard() {
+  const poem = curPoem(); if (!poem) return
+  const size = 4, total = 16
+  const cells = new Array(total).fill('')
+  const positions = shuffle([...Array(total).keys()])
+  poem.lowerLine.split('').forEach((ch, k) => { cells[positions[k]] = ch })
+  // 干扰字：其他诗句与词库单字
+  const disturb = shuffle((poemsCache || POEM_FALLBACK).map((r) => r.lowerLine).join('').split('')
+    .concat(state.words.join('').split('')))
+  let di = 0
+  for (let i = 0; i < total; i++) if (!cells[i]) cells[i] = disturb[di++ % disturb.length]
+  const margin = 18, gap = 8
+  const tileSize = (W - margin * 2 - gap * (size - 1)) / size
+  state.tiles = cells.map((ch, i) => ({
+    ch, x: margin + (i % size) * (tileSize + gap),
+    y: 252 + Math.floor(i / size) * (tileSize + gap), size: tileSize, gone: false
+  }))
+  state.sel = []
+}
+function onTapPoemTile(i) {
+  const at = state.sel.indexOf(i)
+  if (at >= 0) state.sel.splice(at, 1)
+  else state.sel.push(i)
+  const poem = curPoem()
+  if (state.sel.length >= poem.lowerLine.length) {
+    const word = state.sel.map((j) => state.tiles[j].ch).join('')
+    if (word === poem.lowerLine) {
+      state.sel.forEach((j) => { state.tiles[j].gone = true })
+      state.sel = []; state.done++; state.poemFound.push(poem); state.toast = ''
+      state.popup = {
+        title: '赏析', main: poem.upperLine + '，' + poem.lowerLine,
+        sub: (poem.dynasty || '') + ' · ' + (poem.author || '') + (poem.title ? '《' + poem.title + '》' : ''),
+        body: poem.note || '', foot: '',
+        btn: state.done >= state.target ? '完成本局' : '下一联',
+        onClose: () => {
+          if (state.done >= state.target) return finishPoem(true)
+          state.poemIdx++; buildPoemBoard(); draw()
+        }
+      }
+    } else {
+      state.errors++
+      state.timeLeft = Math.max(0, state.timeLeft - 2)
+      state.sel = []
+      state.toast = '下句不对，扣 2 秒'
+      if (state.timeLeft <= 0) return finishPoem(false)
+    }
+  }
+  draw()
+}
+function finishPoem(win) {
+  if (state.finished) return
+  state.finished = true; clearInterval(state.timer); state.timer = null; state.popup = null
+  state.result = { win, stars: win ? (state.errors === 0 ? 3 : 2) : 0, used: 120 - state.timeLeft }
+  state.screen = 'result'; draw()
+}
+
+// ---------- 山河图：随机省份拼词，消4词 / 90秒 ----------
+// 词库优先后端 /api/game/geo（后台可维护），失败/离线用本地 geo.js 兜底
+let geoCache = null // 省份 -> {词: 类别}
+function startGeo() {
+  const begin = (data) => {
+  const provs = Object.keys(data).filter((p) => Object.keys(data[p]).length >= 4)
+  const prov = provs[Math.floor(Math.random() * provs.length)]
+  resetPlayState()
+  state.mode = 'geo'; state.geoProv = prov; state.geoFound = []; state.geoHintCat = ''
+  state.geoWordCat = Object.assign({}, data[prov])
+  state.playWords = Object.keys(state.geoWordCat)
+  state.playWordSet = new Set(state.playWords)
+  state.target = 4; state.timeLeft = 90; state.boardSize = 4
+  state.screen = 'play'
+  buildBoard(4, pickGeoWords()); updateGeoHint()
+  startTimer(() => finishGeo(false))
+  draw()
+  }
+  if (geoCache) return begin(geoCache)
+  const local = {}
+  Object.keys(GEO).forEach((prov) => {
+    local[prov] = {}
+    Object.keys(GEO[prov]).forEach((cat) => GEO[prov][cat].forEach((w) => { local[prov][w] = cat }))
+  })
+  if (state.online) {
+    api.geo().then((rows) => {
+      const data = {}
+      ;(rows || []).forEach((r) => {
+        if (!r || !r.province || !r.text) return
+        if (!data[r.province]) data[r.province] = {}
+        data[r.province][r.text] = r.category || ''
+      })
+      if (Object.keys(data).length) { geoCache = data; begin(data) } else begin(local)
+    }).catch(() => begin(local))
+  } else begin(local)
+}
+function pickGeoWords() {
+  const found = new Set(state.geoFound.map((x) => x.word))
+  return shuffle(state.playWords.filter((w) => !found.has(w))).slice(0, 4)
+}
+function updateGeoHint() {
+  const found = new Set(state.geoFound.map((x) => x.word))
+  const seeded = (state.seededWords || []).filter((w) => !found.has(w))
+  state.geoHintCat = seeded.length ? state.geoWordCat[seeded[0]] : ''
+}
+function onGeoEliminate(word) {
+  const cat = state.geoWordCat[word] || ''
+  if (!state.geoFound.some((x) => x.word === word)) state.geoFound.push({ word, cat })
+  // 补位：种一个还没拼出的省内词回空位
+  const goneIdx = state.tiles.map((t, i) => (t.gone ? i : -1)).filter((i) => i >= 0)
+  const next = pickGeoWords()[0]
+  const pool = shuffle(state.playWords.join('').split(''))
+  if (next) {
+    const others = shuffle(state.tiles.map((t, i) => i).filter((i) => !state.tiles[i].gone))
+    const positions = shuffle(goneIdx).concat(others)
+    next.split('').forEach((ch, k) => { const t = state.tiles[positions[k]]; t.ch = ch; t.gone = false })
+    state.seededWords = (state.seededWords || []).concat(next)
+  }
+  state.tiles.forEach((t, i) => { if (t.gone) { t.ch = pool[i % pool.length]; t.gone = false } })
+  state.toast = ''; updateGeoHint()
+  state.popup = {
+    title: '山河图 · ' + state.geoProv, main: word, sub: state.geoProv + ' · ' + cat,
+    body: '', foot: '已拼 ' + state.done + '/' + state.target + ' 词',
+    btn: state.done >= state.target ? '点亮' + state.geoProv : '继续',
+    onClose: () => { if (state.done >= state.target) return finishGeo(true); draw() }
+  }
+  draw()
+}
+function finishGeo(win) {
+  if (state.finished) return
+  state.finished = true; clearInterval(state.timer); state.timer = null; state.popup = null
+  state.result = { win, stars: win ? (state.errors === 0 ? 3 : 2) : 0, used: 90 - state.timeLeft }
+  state.screen = 'result'; draw()
+}
+
+// ---------- PK对战：人机1v1同题竞速，先消5词 / 120秒 ----------
+function startPk() {
+  resetPlayState()
+  state.mode = 'pk'; state.target = 5; state.timeLeft = 120; state.boardSize = 4
+  state.pkOpp = 0; state.pkDelta = 0
+  try { state.pkScore = wx.getStorageSync('pkScore') || 0 } catch (e) { state.pkScore = 0 }
+  state.playWords = state.words; state.playWordSet = state.wordSet
+  state.screen = 'play'
+  buildBoard(4, state.playWords)
+  startTimer(() => finishPk(state.done > state.pkOpp))
+  schedulePkOpp()
+  draw()
+}
+function schedulePkOpp() {
+  clearTimeout(state.pkTimer)
+  state.pkTimer = setTimeout(() => {
+    if (state.finished || state.mode !== 'pk' || state.screen !== 'play') return
+    if (!state.popup) {
+      state.pkOpp++
+      if (state.pkOpp >= state.target) return finishPk(false)
+      draw()
+    }
+    schedulePkOpp()
+  }, 2500 + Math.random() * 2000)
+}
+function finishPk(win) {
+  if (state.finished) return
+  state.finished = true; clearInterval(state.timer); state.timer = null
+  clearTimeout(state.pkTimer); state.pkTimer = null; state.popup = null
+  const drawGame = state.done === state.pkOpp && !win && state.done < state.target
+  state.pkDelta = win ? 20 : drawGame ? 0 : -10
+  state.pkScore = Math.max(0, (state.pkScore || 0) + state.pkDelta)
+  try { wx.setStorageSync('pkScore', state.pkScore) } catch (e) {}
+  state.result = { win, drawGame, stars: win ? 3 : 0, used: 120 - state.timeLeft }
+  state.screen = 'result'; draw()
 }
 
 function loadRank() {
@@ -554,30 +771,21 @@ function drawHome() {
 
   // 5. 四宫格玩法入口
   const gap = 12, gw = (mw - gap) / 2, gh = 92 * u
-  const soon = (name) => () => {
-    state.homeToast = name + '即将开放，敬请期待'
-    draw()
-    setTimeout(() => { state.homeToast = ''; if (state.screen === 'home') draw() }, 1600)
-  }
   const cells = [
     { icon:'册', name:'历史人物', sub:'随机朝代 · 拼人名', color:GREEN, action: startRandomAtlasPlay },
-    { icon:'诗', name:'诗词图鉴', sub:'1132联名句', color:COLORS.gold, action: soon('诗词图鉴'), dim:true },
-    { icon:'图', name:'山河图', sub:'点亮34省', color:COLORS.red, action: soon('山河图'), dim:true },
-    { icon:'战', name:'PK对战', sub:'好友竞速', color:'#7a4fa3', action: soon('PK对战'), dim:true }
+    { icon:'诗', name:'诗词', sub:'1132联 · 对句', color:COLORS.gold, action: startPoem },
+    { icon:'图', name:'山河图', sub:'8省 · 点亮家乡', color:COLORS.red, action: startGeo },
+    { icon:'战', name:'PK对战', sub:'人机竞速', color:'#7a4fa3', action: startPk }
   ]
   cells.forEach((c, i) => {
     const x = mx + (i % 2) * (gw + gap), cy = y + Math.floor(i/2) * (gh + gap)
-    ctx.save(); if (c.dim) ctx.globalAlpha = 0.62
+    ctx.save()
     ctx.fillStyle = COLORS.card; roundRect(x, cy, gw, gh, 14); ctx.fill()
     ctx.strokeStyle = COLORS.line; ctx.stroke()
     ctx.fillStyle = c.color; roundRect(x + 14, cy + 14, 34, 34, 8); ctx.fill()
     text(c.icon, x + 31, cy + 32, 18, '#ffffff')
     text(c.name, x + 14, cy + gh - 32, 16, COLORS.ink, 'left')
     text(c.sub, x + 14, cy + gh - 13, 11, COLORS.sub, 'left')
-    if (c.dim) {
-      ctx.fillStyle = COLORS.sub; roundRect(x + gw - 62, cy + 12, 50, 20, 10); ctx.fill()
-      text('即将开放', x + gw - 37, cy + 23, 10, '#ffffff')
-    }
     ctx.restore()
     buttons.push({ x, y: cy, w: gw, h: gh, action: c.action })
   })
@@ -629,26 +837,60 @@ function draw() {
     } else if (state.mode === 'atlas') {
       text('历史人物', W / 2, 52, 20, COLORS.ink)
       text('朝代 · ' + state.atlasPlayDynasty + '   已拼 ' + state.done + '/' + state.target + ' 人   ⏱ ' + state.timeLeft + 's', W / 2, 86, 16, COLORS.red)
+    } else if (state.mode === 'poem') {
+      const poem = curPoem() || {}
+      text('诗 词', W / 2, 40, 20, COLORS.ink)
+      text('第 ' + (state.poemIdx + 1) + '/' + state.target + ' 联   ⏱ ' + state.timeLeft + 's', W / 2, 68, 14, COLORS.red)
+      text(poem.upperLine || '', W / 2, 98, 26, COLORS.ink)
+      text(((poem.dynasty || '') + ' · ' + (poem.author || '')), W / 2, 124, 13, COLORS.sub)
+    } else if (state.mode === 'geo') {
+      text('山 河 图', W / 2, 52, 20, COLORS.ink)
+      text(state.geoProv + '   已拼 ' + state.done + '/' + state.target + ' 词   ⏱ ' + state.timeLeft + 's', W / 2, 86, 16, COLORS.red)
+    } else if (state.mode === 'pk') {
+      text('PK 对 战', W / 2, 40, 20, COLORS.ink)
+      // 双方进度条
+      const barW = W - 150, bx = 78
+      const bar = (y, label, n, color) => {
+        text(label, 40, y + 8, 14, COLORS.ink)
+        ctx.fillStyle = '#e8dcc0'; roundRect(bx, y, barW, 16, 8); ctx.fill()
+        ctx.fillStyle = color
+        if (n > 0) { roundRect(bx, y, Math.max(16, barW * n / state.target), 16, 8); ctx.fill() }
+        text(n + '/' + state.target, bx + barW + 22, y + 8, 13, COLORS.sub)
+      }
+      bar(62, '我', state.done, COLORS.red)
+      bar(88, '文曲星', state.pkOpp, '#7a4fa3')
+      text((state.done > state.pkOpp ? '领先！' : state.done < state.pkOpp ? '落后，加油' : '势均力敌') +
+        '   ⏱ ' + state.timeLeft + 's', W / 2, 122, 14, COLORS.red)
+      text('人机对战，好友PK即将开放', W / 2, H - 96, 11, COLORS.sub)
     } else {
       const lv = state.levels[state.levelIdx]
       text(lv.chapter + ' · 第' + lv.levelNo + '关', W / 2, 52, 20, COLORS.ink)
       text('已消 ' + state.done + '/' + state.target + '   ⏱ ' + state.timeLeft + 's', W / 2, 86, 16, COLORS.red)
     }
-    // 空格子
-    const slot = 52, gap = 10
-    const sx = (W - slot * 4 - gap * 3) / 2
-    for (let i = 0; i < 4; i++) {
+    // 空格子（诗词按下句长度 5/7 格，其余 4 格）
+    const slotCount = state.mode === 'poem' && curPoem() ? curPoem().lowerLine.length : 4
+    const slotY = state.mode === 'poem' ? 148 : state.mode === 'pk' ? 140 : 120
+    const gap = 8
+    const slot = Math.min(52, (W - 36 - gap * (slotCount - 1)) / slotCount)
+    const sx = (W - slot * slotCount - gap * (slotCount - 1)) / 2
+    for (let i = 0; i < slotCount; i++) {
       const x = sx + i * (slot + gap)
       ctx.fillStyle = COLORS.card
-      roundRect(x, 120, slot, slot, 10); ctx.fill()
+      roundRect(x, slotY, slot, slot, 10); ctx.fill()
       ctx.strokeStyle = COLORS.red; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([])
       const t = state.sel[i] != null ? state.tiles[state.sel[i]] : null
-      if (t) text(t.ch, x + slot / 2, 120 + slot / 2, 30, COLORS.red)
+      if (t) text(t.ch, x + slot / 2, slotY + slot / 2, Math.min(30, slot * 0.58), COLORS.red)
     }
     if (state.mode === 'atlas' && state.atlasHint) {
       text('典故提示：' + state.atlasHint.keyword, W / 2, 192, 15, COLORS.gold)
     }
-    if (state.toast) text(state.toast, W / 2, state.mode === 'atlas' ? 218 : 205, 15, COLORS.gold)
+    if (state.mode === 'geo' && state.geoHintCat) {
+      text('提示：' + state.geoHintCat, W / 2, 192, 15, COLORS.gold)
+    }
+    if (state.mode === 'poem') {
+      text('拼出下句', W / 2, 224, 14, COLORS.gold)
+    }
+    if (state.toast) text(state.toast, W / 2, (state.mode === 'atlas' || state.mode === 'geo') ? 218 : state.mode === 'poem' ? 240 : 205, 15, COLORS.gold)
     state.tiles.forEach((t) => {
       if (t.gone) return
       const selected = state.sel.includes(state.tiles.indexOf(t))
@@ -659,10 +901,12 @@ function draw() {
         selected ? '#ffffff' : COLORS.ink)
     })
     buttons.push({ ...button('返回', 18, H - 70, 90, 44, false), action: () => {
-      clearInterval(state.timer); state.timer = null; state.atlasPopup = null
+      clearInterval(state.timer); state.timer = null; state.atlasPopup = null; state.popup = null
+      clearTimeout(state.pkTimer); state.pkTimer = null
       state.screen = 'home'; draw()
     } })
     if (state.atlasPopup) drawUnlockPopup(state.atlasPopup)
+    if (state.popup) drawCardPopup(state.popup)
     return
   }
 
@@ -671,6 +915,32 @@ function draw() {
     if (state.mode === 'daily') {
       text('每日一题', W / 2, 52, 20, COLORS.ink)
       text('已消 ' + state.done + '/' + state.target + '   ⏱ ' + state.timeLeft + 's', W / 2, 86, 16, COLORS.red)
+    } else if (state.mode === 'poem') {
+      text(r.win ? '对 句 完 成' : '时 间 到', W / 2, 140, 42, COLORS.red)
+      text('本局拼出 ' + state.poemFound.length + '/' + state.target + ' 联', W / 2, 192, 16, COLORS.sub)
+      state.poemFound.forEach((pm, i) => {
+        text(pm.upperLine + '，' + pm.lowerLine, W / 2, 228 + i * 32, 16, COLORS.gold)
+      })
+      text('用时 ' + r.used + ' 秒 · 失误 ' + state.errors + ' 次', W / 2, 228 + state.poemFound.length * 32 + 14, 16, COLORS.sub)
+      buttons.push({ ...button('再来一局', 60, 380, W - 120, 56, true), action: startPoem })
+      buttons.push({ ...button('返回首页', 60, 452, W - 120, 52, false), action: () => { state.screen = 'home'; draw() } })
+      return
+    } else if (state.mode === 'geo') {
+      text(r.win ? '点 亮 ' + state.geoProv : '时 间 到', W / 2, 150, 42, COLORS.red)
+      text(state.geoProv + ' · 本局拼出 ' + state.geoFound.length + ' 词', W / 2, 205, 16, COLORS.sub)
+      text(state.geoFound.map((x) => x.word).join('、') || '暂无', W / 2, 240, 15, COLORS.gold)
+      text('用时 ' + r.used + ' 秒 · 失误 ' + state.errors + ' 次', W / 2, 278, 16, COLORS.sub)
+      buttons.push({ ...button('再来一局 · 随机省份', 60, 330, W - 120, 56, true), action: startGeo })
+      buttons.push({ ...button('返回首页', 60, 402, W - 120, 52, false), action: () => { state.screen = 'home'; draw() } })
+      return
+    } else if (state.mode === 'pk') {
+      text(r.win ? '胜 利' : r.drawGame ? '平 局' : '惜 败', W / 2, 150, 46, r.win ? COLORS.red : COLORS.sub)
+      text('我 ' + state.done + ' : ' + state.pkOpp + ' 文曲星', W / 2, 208, 20, COLORS.ink)
+      text('用时 ' + r.used + ' 秒 · 段位分 ' + (state.pkDelta >= 0 ? '+' : '') + state.pkDelta + '（当前 ' + state.pkScore + '）', W / 2, 246, 16, COLORS.gold)
+      text('人机对战，好友PK即将开放', W / 2, 282, 12, COLORS.sub)
+      buttons.push({ ...button('再来一局', 60, 330, W - 120, 56, true), action: startPk })
+      buttons.push({ ...button('返回首页', 60, 402, W - 120, 52, false), action: () => { state.screen = 'home'; draw() } })
+      return
     } else if (state.mode === 'atlas') {
       text(r.win ? '拼 人 完 成' : '时 间 到', W / 2, 150, 42, COLORS.red)
       text(state.atlasPlayDynasty + ' · 本局拼出 ' + state.atlasFound.length + ' 人', W / 2, 205, 16, COLORS.sub)
@@ -708,6 +978,23 @@ function draw() {
 }
 
 
+// 通用卡片弹层（诗词赏析/山河图小卡，计时暂停）
+function drawCardPopup(pop) {
+  ctx.fillStyle = 'rgba(43,33,24,0.55)'
+  ctx.fillRect(0, 0, W, H)
+  const bw = W - 80, bh = 320, x = 40, y = (H - bh) / 2
+  ctx.fillStyle = COLORS.card
+  roundRect(x, y, bw, bh, 18); ctx.fill()
+  ctx.strokeStyle = COLORS.gold; ctx.lineWidth = 2.5; ctx.stroke(); ctx.lineWidth = 1
+  text(pop.title, W / 2, y + 40, 15, COLORS.gold)
+  wrapText(pop.main, W / 2, y + 86, bw - 48, 34, pop.main.length > 8 ? 24 : 34, COLORS.ink)
+  if (pop.sub) text(pop.sub, W / 2, y + 140, 15, COLORS.sub)
+  if (pop.body) wrapText(pop.body, W / 2, y + 178, bw - 56, 24, 16, COLORS.ink)
+  if (pop.foot) text(pop.foot, W / 2, y + 232, 15, COLORS.red)
+  buttons.push({ ...button(pop.btn, x + 40, y + bh - 72, bw - 80, 50, true),
+    action: () => { const cb = pop.onClose; state.popup = null; if (cb) cb(); else draw() } })
+}
+
 // 人物卡弹层（计时暂停，点继续恢复）
 function drawUnlockPopup(fig) {
   ctx.fillStyle = 'rgba(43,33,24,0.55)'
@@ -742,7 +1029,9 @@ function wrapText(str, cx, y, maxWidth, lineHeight, size, color) {
 wx.onTouchStart((e) => {
   const t = e.touches[0]
   const x = t.clientX, y = t.clientY
-  for (const b of buttons) {
+  // 弹层打开时只响应弹层按钮（最后一个），避免误触下层按钮
+  const active = (state.popup || state.atlasPopup) ? buttons.slice(-1) : buttons
+  for (const b of active) {
     if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) { b.action(); return }
   }
   if (state.screen === 'play') {

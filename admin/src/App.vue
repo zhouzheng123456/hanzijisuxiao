@@ -10,6 +10,7 @@
         <router-link to="/poems">诗词库</router-link>
         <router-link to="/levels">关卡配置</router-link>
         <router-link to="/figures">历史人物</router-link>
+        <router-link to="/geo">山河图词库</router-link>
       </nav>
       <button class="logout" @click="logout">退出登录</button>
     </aside>

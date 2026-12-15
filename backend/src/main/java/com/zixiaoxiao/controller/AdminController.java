@@ -2,10 +2,12 @@ package com.zixiaoxiao.controller;
 
 import com.zixiaoxiao.dto.ApiResult;
 import com.zixiaoxiao.entity.Figure;
+import com.zixiaoxiao.entity.GeoWord;
 import com.zixiaoxiao.entity.LevelConfig;
 import com.zixiaoxiao.entity.Poem;
 import com.zixiaoxiao.entity.Word;
 import com.zixiaoxiao.repository.FigureRepository;
+import com.zixiaoxiao.repository.GeoWordRepository;
 import com.zixiaoxiao.repository.LevelConfigRepository;
 import com.zixiaoxiao.repository.PoemRepository;
 import com.zixiaoxiao.repository.ScoreRecordRepository;
@@ -26,12 +28,13 @@ public class AdminController {
     private final LevelConfigRepository levels;
     private final ScoreRecordRepository scores;
     private final FigureRepository figures;
+    private final GeoWordRepository geoWords;
 
     public AdminController(WordRepository words, PoemRepository poems,
                            LevelConfigRepository levels, ScoreRecordRepository scores,
-                           FigureRepository figures) {
+                           FigureRepository figures, GeoWordRepository geoWords) {
         this.words = words; this.poems = poems; this.levels = levels; this.scores = scores;
-        this.figures = figures;
+        this.figures = figures; this.geoWords = geoWords;
     }
 
     @GetMapping("/dashboard")
@@ -42,6 +45,7 @@ public class AdminController {
                 "poems", poems.count(),
                 "levels", levels.count(),
                 "figures", figures.count(),
+                "geo", geoWords.count(),
                 "scores", scores.count()));
     }
 
@@ -129,6 +133,33 @@ public class AdminController {
     @DeleteMapping("/figures/{id}")
     public ApiResult<Void> deleteFigure(@PathVariable Long id) {
         figures.deleteById(id);
+        return ApiResult.ok(null);
+    }
+
+    // ---------- 山河图词库（geo_word 表，种子 237 词） ----------
+    @GetMapping("/geo")
+    public ApiResult<Page<GeoWord>> geoPage(@RequestParam(defaultValue = "") String keyword,
+                                            @RequestParam(defaultValue = "") String province,
+                                            @RequestParam(defaultValue = "0") int page,
+                                            @RequestParam(defaultValue = "20") int size) {
+        return ApiResult.ok(geoWords.search(province, keyword, PageRequest.of(page, size)));
+    }
+
+    @PostMapping("/geo")
+    public ApiResult<GeoWord> createGeo(@RequestBody GeoWord g) {
+        g.setId(null);
+        return ApiResult.ok(geoWords.save(g));
+    }
+
+    @PutMapping("/geo/{id}")
+    public ApiResult<GeoWord> updateGeo(@PathVariable Long id, @RequestBody GeoWord g) {
+        g.setId(id);
+        return ApiResult.ok(geoWords.save(g));
+    }
+
+    @DeleteMapping("/geo/{id}")
+    public ApiResult<Void> deleteGeo(@PathVariable Long id) {
+        geoWords.deleteById(id);
         return ApiResult.ok(null);
     }
 

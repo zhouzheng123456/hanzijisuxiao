@@ -37,4 +37,7 @@ export interface Figure {
   id?: number; name: string; dynasty: string; identity?: string
   intro?: string; rarity?: string; keyword?: string; enabled: boolean
 }
+export interface GeoWord {
+  id?: number; province: string; category: string; text: string; enabled: boolean
+}
 export interface Page<T> { content: T[]; totalElements: number; totalPages: number; number: number }

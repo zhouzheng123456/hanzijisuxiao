@@ -25,6 +25,7 @@ public class GameController {
     private final ScoreRecordRepository scores;
     private final FigureRepository figures;
     private final UserFigureRepository userFigures;
+    private final GeoWordRepository geoWords;
 
     @Value("${app.wx.appid:}") private String appid;
     @Value("${app.wx.secret:}") private String secret;
@@ -32,10 +33,10 @@ public class GameController {
     public GameController(WordRepository words, PoemRepository poems,
                           LevelConfigRepository levels, UserProgressRepository progress,
                           ScoreRecordRepository scores, FigureRepository figures,
-                          UserFigureRepository userFigures) {
+                          UserFigureRepository userFigures, GeoWordRepository geoWords) {
         this.words = words; this.poems = poems; this.levels = levels;
         this.progress = progress; this.scores = scores;
-        this.figures = figures; this.userFigures = userFigures;
+        this.figures = figures; this.userFigures = userFigures; this.geoWords = geoWords;
     }
 
     /** 微信登录：wx.login 的 code 换 openid；未配置 appid 时返回开发 openid */
@@ -171,6 +172,32 @@ public class GameController {
                     return userFigures.save(n);
                 });
         return ApiResult.ok(uf);
+    }
+
+    // ---------- 山河图 ----------
+    /** 已开放省份（按顺序） */
+    private static final List<String> PROVINCES = List.of(
+            "湖北", "四川", "陕西", "江苏", "浙江", "山东", "湖南", "广东");
+
+    /** 山河图词条；province 不传返回全部 237 词 */
+    @GetMapping("/game/geo")
+    public ApiResult<List<GeoWord>> geo(
+            @RequestParam(required = false) String province) {
+        if (province == null || province.isBlank()) {
+            return ApiResult.ok(geoWords.findByEnabledTrueOrderByIdAsc());
+        }
+        return ApiResult.ok(geoWords.findByEnabledTrueAndProvinceOrderByIdAsc(province));
+    }
+
+    /** 已开放省份及各省词数 */
+    @GetMapping("/game/geo/provinces")
+    public ApiResult<List<Map<String, Object>>> geoProvinces() {
+        return ApiResult.ok(PROVINCES.stream().map(p -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("province", p);
+            row.put("count", geoWords.countByEnabledTrueAndProvince(p));
+            return row;
+        }).toList());
     }
 
     /** 我的已收集人物 */
