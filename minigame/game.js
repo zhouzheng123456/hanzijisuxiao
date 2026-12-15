@@ -38,6 +38,8 @@ const state = {
   online: false,
   // 消消玩法共用（闯关 / 历史人物）
   mode: 'level',          // level | atlas | daily | poem | geo | pk
+  targetQueue: [],        // 闯关/每日/PK 目标词队列，队首字数决定空格子数
+  geoHintWord: '',        // 山河图类别提示对应的目标词
   playWords: [],          // 当前玩法可拼词（闯关=词库，历史人物=人名）
   playWordSet: new Set(),
   boardSize: 4,
@@ -129,6 +131,8 @@ function resetPlayState() {
   state.result = null
   state.finished = false
   state.tiles = []
+  state.targetQueue = []
+  state.geoHintWord = ''
   state.popup = null
   clearTimeout(state.pkTimer); state.pkTimer = null
 }
@@ -236,6 +240,27 @@ function pickAtlasNames(boardSize) {
     .slice(0, want).map((x) => x.f.name)
 }
 
+// 当前空格子数：与答案字数相符
+// 诗词=下句长；历史人物=典故提示人物名长；山河图=类别提示词长；
+// 闯关/每日/PK=目标队列队首词长；无目标时按 4 格。选字超过格数（拼更长词）时格子随选字扩展。
+function baseSlotCount() {
+  if (state.mode === 'poem') return curPoem() ? curPoem().lowerLine.length : 4
+  if (state.mode === 'atlas') return state.atlasHint ? state.atlasHint.name.length : 4
+  if (state.mode === 'geo') return state.geoHintWord ? state.geoHintWord.length : 4
+  const head = (state.targetQueue || [])[0]
+  return head ? head.length : 4
+}
+function slotCount() {
+  return Math.max(baseSlotCount(), state.sel.length)
+}
+// 消除后维护目标队列：拼出的词在队列中则移除，否则队首出队
+function dequeueTarget(word) {
+  const q = state.targetQueue || []
+  const i = q.indexOf(word)
+  if (i >= 0) q.splice(i, 1)
+  else if (q.length) q.shift()
+}
+
 function buildBoard(size, seedWords) {
   // 种词：互不重叠格子，保证有词可拼（防死局）
   const total = size * size
@@ -269,11 +294,29 @@ function buildBoard(size, seedWords) {
   }))
   state.sel = []
   state.seededWords = placedWords
+  // 闯关/每日/PK：实际种入的词即目标队列，队首决定空格子数
+  if (state.mode === 'level' || state.mode === 'daily' || state.mode === 'pk') {
+    state.targetQueue = placedWords.slice()
+  }
 }
 
 function refillTiles() {
   if (state.mode === 'atlas') return refillAtlasTiles()
+  // 补位种入一个新目标词并入队，保证队列不空、格子数有据
+  const goneIdx = state.tiles.map((t, i) => (t.gone ? i : -1)).filter((i) => i >= 0)
+  const next = shuffle(state.playWords.filter((w) => w.length >= 2 && w.length <= 4 &&
+    !(state.targetQueue || []).includes(w)))[0]
   const pool = shuffle(state.playWords.join('').split(''))
+  if (next && goneIdx.length) {
+    const others = shuffle(state.tiles.map((t, i) => i).filter((i) => !state.tiles[i].gone))
+    const positions = shuffle(goneIdx).concat(others)
+    next.split('').forEach((ch, k) => {
+      const t = state.tiles[positions[k]]
+      t.ch = ch; t.gone = false
+    })
+    state.targetQueue = (state.targetQueue || []).concat(next)
+    state.seededWords = (state.seededWords || []).concat(next)
+  }
   state.tiles.forEach((t, i) => {
     if (t.gone) { t.ch = pool[i % pool.length]; t.gone = false }
   })
@@ -312,6 +355,7 @@ function onTapTile(i) {
     state.sel.forEach((j) => { state.tiles[j].gone = true })
     state.sel = []
     state.done++
+    dequeueTarget(word)
     if (state.mode === 'atlas') return onAtlasEliminate(word)
     if (state.mode === 'geo') return onGeoEliminate(word)
     if (state.mode === 'pk') {
@@ -323,8 +367,8 @@ function onTapTile(i) {
     state.toast = '消除「' + word + '」'
     refillTiles()
     if (state.done >= state.target) return state.mode==='daily' ? finishDaily(true) : finishLevel(true)
-  } else if (state.sel.length >= 4) {
-    // 填满未命中才判错：刷新棋盘扣 2 秒（两模式一致）
+  } else if (state.sel.length >= baseSlotCount() && !canExtend) {
+    // 填满当前空格子仍未命中才判错（若是更长正确词的前缀则继续选字，格子随之扩展）：刷新棋盘扣 2 秒
     state.errors++
     state.timeLeft = Math.max(0, state.timeLeft - 2)
     state.toast = '未命中，扣 2 秒'
@@ -572,6 +616,7 @@ function pickGeoWords() {
 function updateGeoHint() {
   const found = new Set(state.geoFound.map((x) => x.word))
   const seeded = (state.seededWords || []).filter((w) => !found.has(w))
+  state.geoHintWord = seeded.length ? seeded[0] : ''
   state.geoHintCat = seeded.length ? state.geoWordCat[seeded[0]] : ''
 }
 function onGeoEliminate(word) {
@@ -774,7 +819,7 @@ function drawHome() {
   const cells = [
     { icon:'册', name:'历史人物', sub:'随机朝代 · 拼人名', color:GREEN, action: startRandomAtlasPlay },
     { icon:'诗', name:'诗词', sub:'1132联 · 对句', color:COLORS.gold, action: startPoem },
-    { icon:'图', name:'山河图', sub:'8省 · 点亮家乡', color:COLORS.red, action: startGeo },
+    { icon:'图', name:'山河图', sub:'34省 · 点亮家乡', color:COLORS.red, action: startGeo },
     { icon:'战', name:'PK对战', sub:'人机竞速', color:'#7a4fa3', action: startPk }
   ]
   cells.forEach((c, i) => {
@@ -867,13 +912,13 @@ function draw() {
       text(lv.chapter + ' · 第' + lv.levelNo + '关', W / 2, 52, 20, COLORS.ink)
       text('已消 ' + state.done + '/' + state.target + '   ⏱ ' + state.timeLeft + 's', W / 2, 86, 16, COLORS.red)
     }
-    // 空格子（诗词按下句长度 5/7 格，其余 4 格）
-    const slotCount = state.mode === 'poem' && curPoem() ? curPoem().lowerLine.length : 4
+    // 空格子数与答案字数相符（见 baseSlotCount），居中排布
+    const slots = slotCount()
     const slotY = state.mode === 'poem' ? 148 : state.mode === 'pk' ? 140 : 120
     const gap = 8
-    const slot = Math.min(52, (W - 36 - gap * (slotCount - 1)) / slotCount)
-    const sx = (W - slot * slotCount - gap * (slotCount - 1)) / 2
-    for (let i = 0; i < slotCount; i++) {
+    const slot = Math.min(52, (W - 36 - gap * (slots - 1)) / slots)
+    const sx = (W - slot * slots - gap * (slots - 1)) / 2
+    for (let i = 0; i < slots; i++) {
       const x = sx + i * (slot + gap)
       ctx.fillStyle = COLORS.card
       roundRect(x, slotY, slot, slot, 10); ctx.fill()
@@ -890,7 +935,11 @@ function draw() {
     if (state.mode === 'poem') {
       text('拼出下句', W / 2, 224, 14, COLORS.gold)
     }
-    if (state.toast) text(state.toast, W / 2, (state.mode === 'atlas' || state.mode === 'geo') ? 218 : state.mode === 'poem' ? 240 : 205, 15, COLORS.gold)
+    if ((state.mode === 'level' || state.mode === 'daily' || state.mode === 'pk') && (state.targetQueue || []).length) {
+      const head = state.targetQueue[0]
+      text('目标：' + (head.length === 4 ? '成语' : head.length + '字词'), W / 2, state.mode === 'pk' ? 212 : 192, 15, COLORS.gold)
+    }
+    if (state.toast) text(state.toast, W / 2, (state.mode === 'atlas' || state.mode === 'geo') ? 218 : state.mode === 'poem' ? 240 : state.mode === 'pk' ? 228 : 218, 15, COLORS.gold)
     state.tiles.forEach((t) => {
       if (t.gone) return
       const selected = state.sel.includes(state.tiles.indexOf(t))
