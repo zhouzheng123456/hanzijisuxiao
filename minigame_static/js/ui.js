@@ -1,6 +1,6 @@
 // 通用视觉系统：宣纸山水、现代卡片、渐变按钮、矢量图标与模式背景。
 module.exports = function (C) {
-  const { ctx, W, H, COLORS, THEME, state } = C
+  const { ctx, W, H, TOP, COLORS, THEME, state, buttons } = C
 
   // 模式背景图映射表：换图/补图只改这里。geo（省区特色）/shanhe（山河湖海）
   // 暂用宣纸山水图，后续生成专属背景后把对应路径换掉即可。
@@ -14,7 +14,8 @@ module.exports = function (C) {
     shanhai: 'assets/shanhai.jpg',         // 异兽神祇
     geo: 'assets/xuanzhi-landscape.jpg',   // 省区特色（待补专属图）
     shanhe: 'assets/xuanzhi-landscape.jpg',// 山河湖海（待补专属图）
-    bencao: 'assets/bencao.jpg' // 本草武侠
+    bencao: 'assets/bencao.jpg', // 本草武侠
+    levels: 'assets/level-map.jpg' // 关卡地图
   }
   const bgImgs = {} // src -> {img, ready, failed}，同图只加载一次
   function bgEntry(src) {
@@ -223,6 +224,44 @@ module.exports = function (C) {
     ctx.fillRect(0, H * 0.72, W, H * 0.28)
   }
 
+  // 关卡地图图块高度（按宽度缩放）：节点横向坐标要按图块内相对 y 对齐图中小路，
+  // 故与背景平铺共用同一计算；图片未加载时按素材原始比例 720x1280 预估，
+  // 加载完成后数值不变，节点位置不会跳动。
+  function levelMapTileH() {
+    const entry = bgEntry(MODE_BG.levels)
+    if (entry.ready && entry.img.width) return entry.img.height * W / entry.img.width
+    return W * 1280 / 720
+  }
+
+  // 关卡长地图背景：地图图按宽度缩放后纵向平铺，相邻图块上下镜像拼接消除接缝，
+  // 随滚动偏移 scroll 平移，形成一整张可上下滑动的山水长卷。
+  // 图块 k 在世界坐标中覆盖 [k*tileH, (k+1)*tileH)，屏幕 y = 世界 y - scroll，
+  // 与 home.js 中节点坐标系严格一致，滚动时节点与背景同步移动不错位。
+  function drawLevelsMapBackground(scroll) {
+    ctx.fillStyle = '#EAF3E4'
+    ctx.fillRect(0, 0, W, H)
+    const entry = bgEntry(MODE_BG.levels)
+    if (!entry.ready || entry.failed || !entry.img.width) { drawScenery(); return }
+    const img = entry.img
+    const tileH = levelMapTileH()
+    const startIdx = Math.floor(scroll / tileH)
+    let y = -(scroll - startIdx * tileH)
+    for (let k = startIdx; y < H; k++, y += tileH) {
+      try {
+        if (Math.abs(k % 2) === 1) {
+          // 奇数图块上下镜像，与相邻图块边缘无缝衔接
+          ctx.save()
+          ctx.translate(0, y + tileH)
+          ctx.scale(1, -1)
+          ctx.drawImage(img, 0, 0, W, tileH)
+          ctx.restore()
+        } else ctx.drawImage(img, 0, y, W, tileH)
+      } catch (e) { drawScenery(); return }
+    }
+    ctx.fillStyle = 'rgba(255,252,246,0.16)'
+    ctx.fillRect(0, 0, W, H)
+  }
+
   function drawModeBackground() {
     if (state.mode === 'pk') {
       ctx.fillStyle = '#11113F'
@@ -275,5 +314,63 @@ module.exports = function (C) {
     if (line) text(line, cx, yy, size, color)
   }
 
-  return { roundRect, text, textB, serif, serifB, fitText, purpleGrad, card, softFill, button, pill, icon, starPath, drawScenery, drawModeBackground, wrapText }
+  // 新手引导卡：3 步图示（点字块拼词 → 拼对消除 → 限时消满目标过关），
+  // 首页与玩法屏共用；点任意处关闭由 game.js 触摸拦截处理，这里同时注册按钮兜底。
+  function drawGuideOverlay() {
+    if (!state.showGuide) return
+    ctx.fillStyle = 'rgba(24,21,52,0.58)'
+    ctx.fillRect(0, 0, W, H)
+    const bw = Math.min(W - 44, 344), bh = 452
+    const bx = (W - bw) / 2, by = Math.max(TOP + 8, (H - bh) / 2)
+    card(bx, by, bw, bh, 26)
+    textB('玩法说明', W / 2, by + 38, 20, COLORS.navy)
+    text('点字块拼词，拼对就消除', W / 2, by + 64, 12, COLORS.sub)
+    const steps = [
+      { n: '1', title: '点字块拼词', desc: '依次点选下方字块，填入上方空格子', color: COLORS.purple },
+      { n: '2', title: '拼对自动消除', desc: '拼成词语/成语立刻消除，拼错扣 2 秒', color: COLORS.green },
+      { n: '3', title: '限时消满目标', desc: '倒计时结束前消满目标数即可过关', color: COLORS.red }
+    ]
+    steps.forEach((s, i) => {
+      const cy = by + 118 + i * 86
+      // 编号圆
+      ctx.fillStyle = s.color
+      ctx.beginPath(); ctx.arc(bx + 38, cy, 15, 0, Math.PI * 2); ctx.fill()
+      textB(s.n, bx + 38, cy + 0.5, 14, '#FFFFFF')
+      textB(s.title, bx + 64, cy - 13, 15, COLORS.navy, 'left')
+      text(fitText(s.desc, bw - 84, 11.5), bx + 64, cy + 11, 11.5, COLORS.sub, 'left')
+      // 图示：①迷你字块 ②对勾徽章 ③时钟+目标
+      const ix = bx + bw - 58
+      if (i === 0) {
+        ;['成', '语'].forEach((ch, k) => {
+          const tx = ix - 24 + k * 30
+          ctx.save(); ctx.shadowColor = 'rgba(69,52,112,0.16)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3
+          ctx.fillStyle = k ? purpleGrad(tx, cy - 34, 26) : '#FFF6E3'
+          roundRect(tx, cy - 34, 26, 26, 8); ctx.fill(); ctx.restore()
+          serifB(ch, tx + 13, cy - 20, 14, k ? '#FFFFFF' : COLORS.navy)
+        })
+      } else if (i === 1) {
+        ctx.fillStyle = '#E7F7F0'
+        ctx.beginPath(); ctx.arc(ix - 8, cy - 22, 15, 0, Math.PI * 2); ctx.fill()
+        icon('check', ix - 8, cy - 22, 17, COLORS.green)
+      } else {
+        icon('clock', ix - 22, cy - 22, 22, COLORS.red)
+        icon('trophy', ix + 6, cy - 22, 22, COLORS.gold)
+      }
+      if (i < 2) {
+        ctx.strokeStyle = 'rgba(141,116,177,0.35)'; ctx.lineWidth = 2
+        if (ctx.setLineDash) ctx.setLineDash([2, 5])
+        ctx.beginPath(); ctx.moveTo(bx + 38, cy + 19); ctx.lineTo(bx + 38, cy + 64); ctx.stroke()
+        if (ctx.setLineDash) ctx.setLineDash([])
+        ctx.lineWidth = 1
+      }
+    })
+    const btnY = by + bh - 64
+    buttons.push({ ...button('知道了，开始玩', bx + 28, btnY, bw - 56, 46, true),
+      action: () => { if (C.closeGuide) C.closeGuide() } })
+    text('点任意处关闭', W / 2, by + bh - 8, 10, COLORS.sub)
+    // 全屏兜底按钮（触摸拦截优先，此处保证按钮表里也有可点区域）
+    buttons.push({ x: 0, y: 0, w: W, h: H, action: () => { if (C.closeGuide) C.closeGuide() } })
+  }
+
+  return { roundRect, text, textB, serif, serifB, fitText, purpleGrad, card, softFill, button, pill, icon, starPath, drawScenery, drawModeBackground, drawLevelsMapBackground, levelMapTileH, drawBgImage, wrapText, drawGuideOverlay }
 }

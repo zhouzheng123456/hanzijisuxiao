@@ -11,11 +11,80 @@ module.exports = function (C) {
   const drawUnlockPopup = (...a) => C.drawUnlockPopup(...a)
   const drawCardPopup = (...a) => C.drawCardPopup(...a)
 
+  // 本局目标文案（目标条用）：消几个什么，一眼看清
+  function goalLabel() {
+    if (state.mode === 'level') return '消' + state.target + '个成语'
+    if (state.mode === 'daily') return '消' + state.target + '个词语'
+    if (state.mode === 'atlas') return '拼' + state.target + '位人物'
+    if (state.mode === 'poem') return '拼' + state.target + '联对句'
+    if (state.mode === 'geo') return '消' + state.target + '个省区词'
+    if (state.mode === 'pk') return '先消' + state.target + '词获胜'
+    return '消' + state.target + '个词'
+  }
+  // 目标条：空格子上方，目标 + 已消进度条
+  function goalPill(cy) {
+    const w = Math.min(W - 56, 308), h = 32, x = (W - w) / 2, y = cy - h / 2
+    ctx.save(); ctx.shadowColor = 'rgba(69,52,112,0.14)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 4
+    ctx.fillStyle = state.mode === 'pk' ? 'rgba(255,255,255,0.94)' : 'rgba(255,255,255,0.92)'
+    roundRect(x, y, w, h, h / 2); ctx.fill(); ctx.restore()
+    textB('目标：' + goalLabel() + ' · 已消 ' + state.done + '/' + state.target,
+      W / 2, cy - 5, 12.5, COLORS.navy)
+    const bw = w - 36, bx = x + 18, by = cy + 8
+    ctx.fillStyle = '#E9E2F4'; roundRect(bx, by, bw, 5, 2.5); ctx.fill()
+    const ratio = state.target ? Math.min(1, state.done / state.target) : 0
+    if (ratio > 0) {
+      ctx.fillStyle = purpleGrad(bx, by, bw)
+      roundRect(bx, by, Math.max(5, bw * ratio), 5, 2.5); ctx.fill()
+    }
+  }
+  function totalTime() {
+    if (state.mode === 'level') {
+      const lv = state.levels[state.levelIdx]
+      return lv ? lv.timeLimitSec : 90
+    }
+    return (state.mode === 'poem' || state.mode === 'pk') ? 120 : 90
+  }
+  // 大号倒计时胶囊 + 剩余时间进度条；最后 10 秒变红闪烁 + 心跳缩放
+  function countdownCapsule(cy) {
+    const urgent = state.timeLeft <= 10
+    const scale = urgent ? 1 + 0.055 * Math.sin(Date.now() / 95) : 1
+    const w = 172 * scale, h = 38 * scale, x = (W - w) / 2, y = cy - h / 2
+    const blink = Math.floor(Date.now() / 280) % 2 === 0
+    ctx.save()
+    ctx.shadowColor = urgent ? 'rgba(230,83,83,0.45)' : 'rgba(69,52,112,0.16)'
+    ctx.shadowBlur = urgent ? 18 : 12; ctx.shadowOffsetY = 5
+    ctx.fillStyle = urgent ? (blink ? '#E65353' : '#C93A3A') : 'rgba(255,255,255,0.95)'
+    roundRect(x, y, w, h, h / 2); ctx.fill(); ctx.restore()
+    const fg = urgent ? '#FFFFFF' : COLORS.navy
+    icon('clock', W / 2 - 56 * scale, cy, 19 * scale, urgent ? '#FFFFFF' : '#D58B2A')
+    textB('剩余 ' + state.timeLeft + ' 秒', W / 2 + 12 * scale, cy + 0.5, 18 * scale, fg)
+    // 剩余时间进度条
+    const bw = Math.min(W - 96, 262), bx = (W - bw) / 2, by = cy + 26
+    ctx.fillStyle = state.mode === 'pk' ? 'rgba(255,255,255,0.22)' : 'rgba(141,116,177,0.22)'
+    roundRect(bx, by, bw, 6, 3); ctx.fill()
+    const ratio = Math.max(0, Math.min(1, state.timeLeft / totalTime()))
+    if (ratio > 0) {
+      ctx.fillStyle = urgent ? '#E65353' : ratio < 0.3 ? '#F5A623' : '#28A987'
+      roundRect(bx, by, Math.max(6, bw * ratio), 6, 3); ctx.fill()
+    }
+  }
+  // 提示/反馈行：浅金胶囊底 + 粗体，醒目但不抢棋盘
+  function hintPill(cy, txt, color) {
+    if (!txt) return
+    const shown = fitText(txt, W - 84, 12.5)
+    ctx.font = '600 12.5px ' + (C.THEME ? C.THEME.fontSans : 'sans-serif')
+    const tw = Math.min(W - 40, ctx.measureText(shown).width + 36)
+    const x = (W - tw) / 2
+    ctx.fillStyle = state.mode === 'pk' ? 'rgba(255,214,101,0.18)' : 'rgba(255,240,210,0.92)'
+    roundRect(x, cy - 12, tw, 24, 12); ctx.fill()
+    textB(shown, W / 2, cy + 0.5, 12.5, color)
+  }
+
   function header() {
     if (state.mode === 'pk') {
-      icon('swords', W / 2 - 57, TOP + 14, 23, '#FFFFFF')
-      textB('PK 对战', W / 2 + 10, TOP + 14, 23, '#FFFFFF')
-      text('与文曲星同题竞速', W / 2, TOP + 42, 10.5, 'rgba(255,255,255,0.68)')
+      icon('swords', W / 2 - 52, TOP + 14, 21, '#FFFFFF')
+      textB('PK 对战', W / 2 + 8, TOP + 14, 20, '#FFFFFF')
+      text('与文曲星同题竞速', W / 2, TOP + 40, 10.5, 'rgba(255,255,255,0.68)')
       const bx = 70, barW = W - 142
       const bar = (y, label, n, c1, c2) => {
         text(label, 28, y + 7, 11, '#F4F0FF', 'left')
@@ -27,40 +96,42 @@ module.exports = function (C) {
         }
         textB(n + '/' + state.target, W - 26, y + 7, 10.5, '#E4DFFA', 'right')
       }
-      bar(TOP + 86, '我方', state.done, '#42C8F5', '#4B7BEC')
-      bar(TOP + 112, '文曲星', state.pkOpp, '#B45CF4', '#7C5CE7')
-      icon('spark', W / 2 - 72, TOP + 158, 13, '#FFD665')
-      text('平均功力：' + state.timeLeft + 's', W / 2 + 7, TOP + 158, 12, '#FFD665')
+      bar(TOP + 84, '我方', state.done, '#42C8F5', '#4B7BEC')
+      bar(TOP + 110, '文曲星', state.pkOpp, '#B45CF4', '#7C5CE7')
+      countdownCapsule(TOP + 158)
       return
     }
+    // 模式标题缩小约 30%（22→15.5），与副标题/目标条层级协调
     let title = '汉字 · 极速', sub = ''
     if (state.mode === 'daily') {
-      title = '每日一题'; sub = '已消 ' + state.done + '/' + state.target + ' 词'
+      title = '每日一题'; sub = '今日挑战 · 拼字成词'
     } else if (state.mode === 'atlas') {
-      title = '历史人物'; sub = state.atlasPlayDynasty + ' · 已拼 ' + state.done + '/' + state.target + ' 人'
+      title = '历史人物'; sub = state.atlasPlayDynasty
     } else if (state.mode === 'poem') {
       const poem = curPoem() || {}
-      title = '诗 词'; sub = '第 ' + (state.poemIdx + 1) + '/' + state.target + ' 联'
-      textB(title, W / 2, TOP + 14, 22, COLORS.navy)
-      text(sub, W / 2, TOP + 40, 10.5, COLORS.sub)
-      serifB(poem.upperLine || '', W / 2, TOP + 73, 23, COLORS.ink)
-      text((poem.dynasty || '') + ' · ' + (poem.author || ''), W / 2, TOP + 99, 10.5, COLORS.sub)
+      title = '诗词集赋'; sub = '给上句 · 拼下句'
+      textB(title, W / 2, TOP + 11, 15.5, COLORS.navy)
+      text(sub, W / 2, TOP + 30, 10.5, COLORS.sub)
+      serifB(poem.upperLine || '', W / 2, TOP + 56, 22, COLORS.ink)
+      text((poem.dynasty || '') + ' · ' + (poem.author || ''), W / 2, TOP + 76, 10.5, COLORS.sub)
+      goalPill(TOP + 97)
       return
     } else if (state.mode === 'geo') {
-      title = '省 区 特 色'; sub = state.geoProv + ' · 已拼 ' + state.done + '/' + state.target + ' 词'
+      title = '省区特色'; sub = state.geoProv
     } else if (isZoneMode()) {
-      title = state.zone.title; sub = state.zone.section + ' · 已拼 ' + state.done + '/' + state.target + ' 词'
+      title = state.zone.title; sub = state.zone.section
     } else {
       const lv = state.levels[state.levelIdx]
-      sub = '已有 ' + state.done + '/' + state.target + ' 关卡 · ' + lv.chapter + '第' + lv.levelNo + '关'
+      sub = lv.chapter + '篇 · 第' + lv.levelNo + '关'
     }
-    textB(title, W / 2, TOP + 14, 22, COLORS.navy)
-    text(sub, W / 2, TOP + 42, 10.5, state.mode === 'guocui' ? COLORS.red : COLORS.sub)
+    textB(title, W / 2, TOP + 11, 15.5, COLORS.navy)
+    text(sub, W / 2, TOP + 32, 10.5, state.mode === 'guocui' ? COLORS.red : COLORS.sub)
+    goalPill(TOP + 58)
   }
 
   function answerSlots() {
     const slots = slotCount()
-    const slotY = TOP + (state.mode === 'poem' ? 122 : state.mode === 'pk' ? 194 : 97)
+    const slotY = TOP + (state.mode === 'poem' ? 116 : state.mode === 'pk' ? 194 : 84)
     const gap = 7
     const slot = Math.min(52, (W - 44 - gap * (slots - 1)) / slots)
     const sx = (W - slot * slots - gap * (slots - 1)) / 2
@@ -82,26 +153,27 @@ module.exports = function (C) {
   function statusLine() {
     if (state.mode === 'pk') {
       const head = (state.targetQueue || [])[0]
-      icon('crown', W / 2 - 48, TOP + 266, 12, '#FFD665')
-      text('目标：' + (head ? (head.length === 4 ? '成语' : head.length + '字词') : '拼字成词'), W / 2 + 10, TOP + 266, 11.5, '#FFD665')
-    } else if (state.mode === 'poem') {
-      icon('clock', W / 2 - 48, TOP + 190, 12, '#D58B2A')
-      text('剩余 ' + state.timeLeft + '秒', W / 2 + 8, TOP + 190, 12, '#C77B20')
-      text('拼出下句', W / 2, TOP + 211, 10.5, '#9B7A3D')
-    } else {
-      icon('clock', W / 2 - 48, TOP + 174, 12, '#D58B2A')
-      text('剩余 ' + state.timeLeft + '秒', W / 2 + 8, TOP + 174, 12, '#C77B20')
-      let hint = ''
-      if (state.mode === 'atlas' && state.atlasHint) hint = '典故提示：' + state.atlasHint.keyword
-      else if (state.mode === 'geo' && state.geoHintCat) hint = '提示：' + state.geoHintCat
-      else if (isZoneMode() && state.zone.hintWord) hint = '提示：' + state.zone.section + ' · ' + state.zone.hintWord.length + '字词'
-      else {
-        const head = (state.targetQueue || [])[0]
-        if (head) hint = '目标：' + (head.length === 4 ? '成语' : head.length + '字词')
-      }
-      if (hint && !state.toast) text(fitText(hint, W - 60, 10.5), W / 2, TOP + 198, 10.5, state.mode === 'geo' ? '#39866F' : '#B4822D')
+      const txt = state.toast || ('目标：先消' + state.target + '词 · 已消 ' + state.done + '/' + state.target +
+        ' · 拼' + (head ? (head.length === 4 ? '成语' : head.length + '字词') : '词语'))
+      hintPill(TOP + 266, txt, state.toastRed ? '#FF9A9A' : '#FFD665')
+      return
     }
-    if (state.toast) text(fitText(state.toast, W - 40, 11.5), W / 2, TOP + (state.mode === 'pk' ? 266 : state.mode === 'poem' ? 230 : 198), 11.5, state.toastRed ? COLORS.red : state.mode === 'pk' ? '#FFD665' : '#B4822D')
+    if (state.mode === 'poem') {
+      countdownCapsule(TOP + 188)
+      hintPill(TOP + 232, state.toast || '点字块拼出下句', state.toastRed ? COLORS.red : '#9B7A3D')
+      return
+    }
+    countdownCapsule(TOP + 162)
+    let hint = ''
+    if (state.mode === 'atlas' && state.atlasHint) hint = '典故提示：' + state.atlasHint.keyword
+    else if (state.mode === 'geo' && state.geoHintCat) hint = '提示：拼一个' + state.geoHintCat + '词'
+    else if (isZoneMode() && state.zone.hintWord) hint = '提示：' + state.zone.section + ' · ' + state.zone.hintWord.length + '字词'
+    else {
+      const head = (state.targetQueue || [])[0]
+      if (head) hint = '当前拼：' + (head.length === 4 ? '四字成语' : head.length + '字词')
+    }
+    hintPill(TOP + 212, state.toast || hint,
+      state.toastRed ? COLORS.red : state.mode === 'geo' ? '#2F7A63' : '#A8741A')
   }
 
   function tiles() {
@@ -179,6 +251,7 @@ module.exports = function (C) {
     }
     if (state.atlasPopup) drawUnlockPopup(state.atlasPopup)
     if (state.popup) drawCardPopup(state.popup)
+    if (state.showGuide && C.drawGuideOverlay) C.drawGuideOverlay()
   }
 
   function drawPlay() {

@@ -49,6 +49,28 @@ module.exports = function (C) {
     const totalStars = state.progress.totalStars || 0
     const prof = state.userProfile
 
+    // 音乐开关（左上角圆形按钮，避开右上胶囊）：♪ 开 / 灰色划线关
+    const audioOn = !C.audio || C.audio.isEnabled()
+    const mcx = mx + 16, mcy = TOP + 15, mr = 15
+    ctx.save(); ctx.shadowColor = 'rgba(69,52,112,0.16)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 3
+    ctx.fillStyle = audioOn ? '#FFFFFF' : 'rgba(255,255,255,0.72)'
+    ctx.beginPath(); ctx.arc(mcx, mcy, mr, 0, Math.PI * 2); ctx.fill(); ctx.restore()
+    textB('♪', mcx, mcy + 1, 16, audioOn ? COLORS.purple : '#B9B3C7')
+    if (!audioOn) {
+      ctx.strokeStyle = '#B9B3C7'; ctx.lineWidth = 2
+      ctx.beginPath(); ctx.moveTo(mcx - 9, mcy + 9); ctx.lineTo(mcx + 9, mcy - 9); ctx.stroke(); ctx.lineWidth = 1
+    }
+    buttons.push({ x: mcx - mr - 4, y: mcy - mr - 4, w: (mr + 4) * 2, h: (mr + 4) * 2, action: () => {
+      if (C.audio) C.audio.toggle()
+      draw()
+    } })
+
+    // 「玩法」入口（音乐开关旁小胶囊）：随时重看新手引导
+    const gpx = mx + 40, gpy = TOP + 2, gpw = 56, gph = 26
+    pill(gpx, gpy, gpw, gph)
+    textB('玩法', gpx + gpw / 2, gpy + gph / 2 + 0.5, 11.5, COLORS.purple)
+    buttons.push({ x: gpx - 4, y: gpy - 4, w: gpw + 8, h: gph + 8, action: () => { if (C.openGuide) C.openGuide() } })
+
     // 玩家身份卡：头像、等级、段位与成就入口。
     const ph = 66 * u
     state.profileCardRect = { x: mx, y, w: mw, h: ph }
@@ -120,7 +142,7 @@ module.exports = function (C) {
     textB('关卡', mx + mainW + 10 + selW / 2, y + bh * 0.61, 12, COLORS.navy)
     text('120关', mx + mainW + 10 + selW / 2, y + bh * 0.84, 9, COLORS.sub)
     buttons.push({ x: mx + mainW + 10, y, w: selW, h: bh, action: () => {
-      state.levelChapter = Math.floor(state.levelIdx / 30)
+      state.levelScrollInit = false // 进入关卡地图时自动滚动到当前关
       state.levelsToast = ''; state.screen = 'levels'; draw()
     } })
     y += bh + 14 * u
@@ -131,7 +153,7 @@ module.exports = function (C) {
     const gh = Math.max(42, Math.min(78 * u, (gridBottom - y - gap * 3) / 4))
     const cells = [
       { icon: '历', name: '历史人物', sub: '风流才俊 · 传世名人', color: '#28A987', bg: '#E7F7F0', action: startRandomAtlasPlay },
-      { icon: '诗', name: '诗词', sub: '唐诗宋词 · 诗意人生', color: '#D99932', bg: '#FFF3D9', action: startPoem },
+      { icon: '诗', name: '诗词集赋', sub: '唐诗宋词 · 诗意人生', color: '#D99932', bg: '#FFF3D9', action: startPoem },
       { icon: '省', name: '省区特色', sub: '34省特色 · 点亮家乡', color: '#E65353', bg: '#FFF0EA', action: startGeo },
       { icon: '粹', name: '国粹专区', sub: '国家记忆 · 时代篇章', color: '#C9434D', bg: '#FDECEF', action: () => startZone('guocui') },
       { icon: '川', name: '山河湖海', sub: '名山大川 · 壮丽河山', color: '#4B7BEC', bg: '#EAF1FF', action: () => startZone('shanhe') },
@@ -160,6 +182,7 @@ module.exports = function (C) {
       text(fitText(state.homeToast, tw - 24, 12), W / 2, H - 103, 12, '#FFFFFF')
     }
     text('版本号：1.0.0  ·  祝您游戏愉快！', W / 2, H - 24, 9, '#9B94A5')
+    if (state.showGuide && C.drawGuideOverlay) C.drawGuideOverlay()
   }
 
   function drawLoading() {
@@ -183,68 +206,179 @@ module.exports = function (C) {
     text('适龄提示 8+  ·  汉字极速消 v1.0.0', W / 2, H - 34, 10, COLORS.sub)
   }
 
+  // ---------- 关卡长地图 ----------
+  // 120 关全部排在一张可上下滑动的山水长卷上：第 1 关在山脚（底部），
+  // 第 120 关在山顶（顶部），节点沿 S 形小路蜿蜒而上，每 30 关一座章节路牌。
+  const MAP_DY = 62          // 相邻节点纵向间距
+  const MAP_GAP = 56         // 章节之间额外间距（放路牌）
+  const MAP_PAD_TOP = 170    // 山顶留白
+  const MAP_PAD_BOTTOM = 190 // 山脚留白
+  const MAP_TOTAL = 120
+  function mapWorldH() { return MAP_PAD_TOP + MAP_PAD_BOTTOM + (MAP_TOTAL - 1) * MAP_DY + 3 * MAP_GAP }
+  function mapMaxScroll() { return Math.max(0, mapWorldH() - H) }
+  // level-map.jpg 中小路中心线人工标定点：[图内相对 y（图顶 0 → 图底 1）, 道路横向 x（0-1）]
+  const ROAD_POINTS = [
+    [0.02, 0.38], [0.08, 0.42], [0.13, 0.50], [0.18, 0.47], [0.24, 0.52], [0.30, 0.55],
+    [0.36, 0.50], [0.42, 0.43], [0.48, 0.47], [0.54, 0.50], [0.60, 0.38], [0.66, 0.30],
+    [0.72, 0.28], [0.78, 0.33], [0.84, 0.25], [0.90, 0.22], [0.96, 0.32], [1.00, 0.42]
+  ]
+  // 按图内相对 y 平滑插值道路中心线横向位置（Catmull-Rom，端点外钳制）
+  function roadXAt(v) {
+    const pts = ROAD_POINTS
+    if (v <= pts[0][0]) return pts[0][1]
+    if (v >= pts[pts.length - 1][0]) return pts[pts.length - 1][1]
+    let i = 0
+    while (i < pts.length - 2 && v > pts[i + 1][0]) i++
+    const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)]
+    const t = (v - p1[0]) / (p2[0] - p1[0]), t2 = t * t, t3 = t2 * t
+    const x = 0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t +
+      (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 +
+      (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3)
+    return Math.max(0.06, Math.min(0.94, x))
+  }
+  // 世界 y 处小路的横向位置：先定位所在图块与块内相对位置，
+  // 奇数图块上下镜像拼接，块内相对位置 f 对应原图相对 y = 1 - f（横向 x 不镜像）。
+  function roadXAtWorldY(worldY) {
+    const tileH = C.levelMapTileH()
+    const k = Math.floor(worldY / tileH)
+    const f = (worldY - k * tileH) / tileH
+    const v = Math.abs(k % 2) === 1 ? 1 - f : f
+    return roadXAt(v) * W
+  }
+  function mapNode(i) { // i: 0..119，返回世界坐标（y 向下增大，0 在山顶）
+    const fromBottom = i * MAP_DY + Math.floor(i / 30) * MAP_GAP
+    const y = mapWorldH() - MAP_PAD_BOTTOM - fromBottom
+    // 纵向位置不变，横向落在该图块小路中心线上
+    return { x: roadXAtWorldY(y), y }
+  }
+  function clampMapScroll(v) { return Math.max(0, Math.min(mapMaxScroll(), v)) }
+  function ensureMapScroll() {
+    if (state.levelScrollInit) return
+    const cur = Math.min(MAP_TOTAL, Math.max(1, state.progress.currentLevel || 1))
+    state.levelScroll = clampMapScroll(mapNode(cur - 1).y - H * 0.52)
+    state.levelScrollInit = true
+  }
+  // 拖动滚动：dy 为手指纵向位移（下正），内容跟随手指；越界时阻尼（橡皮筋）
+  function levelsScrollBy(dy) {
+    ensureMapScroll()
+    let next = state.levelScroll - dy
+    const max = mapMaxScroll()
+    if (next < 0) next = state.levelScroll - dy * 0.35
+    else if (next > max) next = state.levelScroll - dy * 0.35
+    state.levelScroll = Math.max(-90, Math.min(max + 90, next))
+    draw()
+  }
+  let mapAnimTimer = null
+  function stopMapAnim() { if (mapAnimTimer) { clearInterval(mapAnimTimer); mapAnimTimer = null } }
+  // 松手后惯性滑动 + 越界回弹
+  function levelsFling(vel) { // vel: 手指速度 px/ms（下正），内容速度与之同向
+    stopMapAnim()
+    let v = -vel * 16 // 换算为每帧 scroll 变化量
+    mapAnimTimer = setInterval(() => {
+      if (state.screen !== 'levels') { stopMapAnim(); return }
+      const max = mapMaxScroll()
+      const s = state.levelScroll
+      if (s < 0 || s > max) {
+        // 回弹：向边界靠拢
+        const target = clampMapScroll(s)
+        state.levelScroll = s + (target - s) * 0.22
+        if (Math.abs(target - state.levelScroll) < 0.6) { state.levelScroll = target; stopMapAnim() }
+      } else {
+        state.levelScroll = s + v
+        v *= 0.94
+        if (Math.abs(v) < 0.4 && state.levelScroll >= 0 && state.levelScroll <= max) stopMapAnim()
+        state.levelScroll = Math.max(-90, Math.min(max + 90, state.levelScroll))
+      }
+      draw()
+    }, 16)
+  }
+
+  function drawChapterSign(cx, cy, chapterIdx) {
+    const label = CHAPTERS[chapterIdx] + '篇 · ' + (chapterIdx * 30 + 1) + '-' + (chapterIdx * 30 + 30) + '关'
+    const w = 132, h = 34
+    const x = Math.max(10, Math.min(W - w - 10, cx - w / 2))
+    // 木牌立柱
+    ctx.fillStyle = '#8A5A33'
+    roundRect(cx - 3, cy + h / 2 - 4, 6, 26, 3); ctx.fill()
+    ctx.save()
+    ctx.shadowColor = 'rgba(69,52,112,0.25)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 4
+    const g = ctx.createLinearGradient(x, cy - h / 2, x, cy + h / 2)
+    g.addColorStop(0, '#A9713F'); g.addColorStop(1, '#8A5A33')
+    ctx.fillStyle = g
+    roundRect(x, cy - h / 2, w, h, 10); ctx.fill()
+    ctx.restore()
+    ctx.strokeStyle = 'rgba(255,240,210,0.65)'; ctx.lineWidth = 1.5
+    roundRect(x + 3, cy - h / 2 + 3, w - 6, h - 6, 8); ctx.stroke(); ctx.lineWidth = 1
+    textB(label, x + w / 2, cy + 0.5, 13, '#FFF6E3')
+  }
+
   function drawLevels() {
-    const ch = state.levelChapter
-    const cur = state.progress.currentLevel || 1
+    ensureMapScroll()
+    const scroll = state.levelScroll
+    const cur = Math.min(MAP_TOTAL, Math.max(1, state.progress.currentLevel || 1))
     const levelStars = state.progress.levelStars || {}
-    textB('关 卡', W / 2, TOP + 22, 25, COLORS.navy)
-    text('沿山水小路，挑战更高难度', W / 2, TOP + 50, 11, COLORS.sub)
-    pill(18, TOP + 7, 70, 34)
-    text('‹ 返回', 53, TOP + 24, 12, COLORS.navy)
-    buttons.push({ x: 18, y: TOP + 7, w: 70, h: 34, action: () => { state.screen = 'home'; draw() } })
+    C.drawLevelsMapBackground(scroll)
 
-    const mx = 18, mw = W - 36, tabGap = 7, tabW = (mw - tabGap * 3) / 4, tabH = 48
-    const tabY = TOP + 68
-    const tabSub = ['入门篇', '进阶篇', '挑战篇', '大师篇']
-    CHAPTERS.forEach((name, i) => {
-      const x = mx + i * (tabW + tabGap)
-      if (i === ch) {
-        ctx.save(); ctx.shadowColor = 'rgba(230,83,83,0.28)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 5
-        ctx.fillStyle = linearRed(x, tabY); roundRect(x, tabY, tabW, tabH, 14); ctx.fill(); ctx.restore()
-      } else card(x, tabY, tabW, tabH, 14)
-      textB((i * 30 + 1) + '-' + (i * 30 + 30) + '关', x + tabW / 2, tabY + 16, 11.5, i === ch ? '#FFFFFF' : COLORS.navy)
-      text(tabSub[i], x + tabW / 2, tabY + 35, 9.5, i === ch ? 'rgba(255,255,255,0.88)' : COLORS.sub)
-      buttons.push({ x, y: tabY, w: tabW, h: tabH, action: () => { state.levelChapter = i; state.levelsToast = ''; draw() } })
-    })
-
-    // 地图模式：30 个节点沿 S 形蛇形路径排布（6 行 × 5 列，逐行左右交替）
-    const areaY = tabY + tabH + 26
-    const areaBottom = H - 128
-    const rows = 6, cols = 5
-    const rowH = (areaBottom - areaY) / rows
-    const colW = mw / cols
-    const nodeR = Math.max(17, Math.min(24, colW * 0.34, rowH * 0.36))
     const centers = []
-    for (let i = 0; i < 30; i++) {
-      const row = Math.floor(i / cols), k = i % cols
-      const col = row % 2 === 0 ? k : cols - 1 - k
-      // 轻微纵向起伏，让路径更像蜿蜒小路
-      const wobble = Math.sin(i * 1.7) * Math.min(5, rowH * 0.08)
-      centers.push({ x: mx + colW * (col + 0.5), y: areaY + rowH * (row + 0.5) + wobble })
+    for (let i = 0; i < MAP_TOTAL; i++) {
+      const n = mapNode(i)
+      centers.push({ x: n.x, y: n.y - scroll, worldY: n.y })
     }
-    // 虚线路径连接节点（白底描边 + 金色虚线）
+    // 蜿蜒小路：相邻节点间按道路中心线加密采样连线，虚线贴合图中小路（只描可见段）
     const tracePath = () => {
       ctx.beginPath()
-      centers.forEach((c, i) => { if (!i) ctx.moveTo(c.x, c.y); else ctx.lineTo(c.x, c.y) })
+      let started = false
+      for (let i = 0; i < MAP_TOTAL; i++) {
+        const c = centers[i]
+        if (c.y < -90 || c.y > H + 90) { started = false; continue }
+        if (!started) { ctx.moveTo(c.x, c.y); started = true; continue }
+        const p = centers[i - 1]
+        const SUB = 4
+        for (let s = 1; s <= SUB; s++) {
+          const wy = p.worldY + (c.worldY - p.worldY) * s / SUB
+          ctx.lineTo(roadXAtWorldY(wy), wy - scroll)
+        }
+      }
     }
     ctx.save()
     ctx.lineCap = 'round'; ctx.lineJoin = 'round'
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 7; tracePath(); ctx.stroke()
-    ctx.strokeStyle = 'rgba(217,154,43,0.75)'; ctx.lineWidth = 3
-    if (ctx.setLineDash) ctx.setLineDash([1, 9])
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 8; tracePath(); ctx.stroke()
+    ctx.strokeStyle = 'rgba(217,154,43,0.80)'; ctx.lineWidth = 3.5
+    if (ctx.setLineDash) ctx.setLineDash([1, 10])
     tracePath(); ctx.stroke()
     if (ctx.setLineDash) ctx.setLineDash([])
     ctx.restore()
 
+    // 章节路牌（每章第一关旁，放在节点对侧）
+    for (let ch = 0; ch < 4; ch++) {
+      const c = centers[ch * 30]
+      if (c.y < -70 || c.y > H + 70) continue
+      // 路牌放在道路旁空侧，偏移足够不遮节点（牌半宽 66 + 节点半径约 24 + 间隙）
+      const signX = c.x < W / 2 ? Math.min(W - 76, c.x + 100) : Math.max(76, c.x - 100)
+      drawChapterSign(signX, c.y - 6, ch)
+    }
+    // 山顶旗帜
+    const topC = centers[MAP_TOTAL - 1]
+    if (topC.y > -90 && topC.y < H + 90) {
+      ctx.strokeStyle = '#8A5A33'; ctx.lineWidth = 3
+      ctx.beginPath(); ctx.moveTo(topC.x + 26, topC.y - 6); ctx.lineTo(topC.x + 26, topC.y - 52); ctx.stroke()
+      ctx.lineWidth = 1
+      ctx.fillStyle = COLORS.red
+      ctx.beginPath()
+      ctx.moveTo(topC.x + 26, topC.y - 52); ctx.lineTo(topC.x + 58, topC.y - 43); ctx.lineTo(topC.x + 26, topC.y - 34)
+      ctx.closePath(); ctx.fill()
+      textB('登顶', topC.x + 40, topC.y - 66, 12, COLORS.red)
+    }
+
+    const nodeR = Math.max(19, Math.min(24, W * 0.062))
     centers.forEach((c, i) => {
-      const levelNo = ch * 30 + i + 1
-      const idx = levelNo - 1
+      if (c.y < -60 || c.y > H + 60) return
+      const levelNo = i + 1
       const count = levelStars[levelNo] || levelStars[String(levelNo)] || 0
       const unlocked = levelNo <= cur || count > 0
       const isCur = levelNo === cur
       const r = isCur ? nodeR * 1.22 : nodeR
       if (isCur) {
-        // 当前关脉冲光圈（双圈静态呈现）
         ctx.strokeStyle = 'rgba(115,91,250,0.35)'; ctx.lineWidth = 5
         ctx.beginPath(); ctx.arc(c.x, c.y, r + 7, 0, Math.PI * 2); ctx.stroke()
         ctx.strokeStyle = 'rgba(115,91,250,0.18)'; ctx.lineWidth = 4
@@ -263,7 +397,6 @@ module.exports = function (C) {
       ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 2.5
       ctx.beginPath(); ctx.arc(c.x, c.y, r - 1, 0, Math.PI * 2); ctx.stroke(); ctx.lineWidth = 1
       if (!unlocked) {
-        // 小锁
         ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2
         ctx.beginPath(); ctx.arc(c.x, c.y - 3, 5, Math.PI, 0); ctx.stroke()
         ctx.fillStyle = '#FFFFFF'; roundRect(c.x - 6, c.y - 3, 12, 10, 2); ctx.fill()
@@ -274,20 +407,33 @@ module.exports = function (C) {
         if (count > 0) stars(c.x, c.y + r * 0.48, count, 5.5)
       }
       if (isCur) icon('crown', c.x, c.y - r - 11, 17, '#D99A2B')
-      const hit = Math.max(r + 6, 26)
+      const hit = Math.max(r + 6, 27)
       buttons.push({ x: c.x - hit, y: c.y - hit, w: hit * 2, h: hit * 2, action: () => {
-        if (unlocked) startLevel(idx)
+        if (unlocked) startLevel(i)
         else { state.levelsToast = '第' + levelNo + '关未解锁，先通关前面的关卡'; draw() }
       } })
     })
+
+    // 顶部标题栏（固定，半透明宣纸渐变托底）
+    const fade = ctx.createLinearGradient(0, 0, 0, TOP + 62)
+    fade.addColorStop(0, 'rgba(255,252,246,0.88)'); fade.addColorStop(1, 'rgba(255,252,246,0)')
+    ctx.fillStyle = fade
+    ctx.fillRect(0, 0, W, TOP + 62)
+    textB('关 卡', W / 2, TOP + 22, 25, COLORS.navy)
+    const cleared = Object.keys(levelStars).filter((k) => levelStars[k] > 0).length
+    text('已通关 ' + cleared + '/120 · 当前第' + cur + '关 · 上下滑动登山', W / 2, TOP + 50, 11, COLORS.sub)
+    pill(18, TOP + 7, 70, 34)
+    text('‹ 返回', 53, TOP + 24, 12, COLORS.navy)
+    buttons.push({ x: 18, y: TOP + 7, w: 70, h: 34, action: () => { stopMapAnim(); state.screen = 'home'; draw() } })
+
     if (state.levelsToast) {
       const tw = Math.min(W - 32, Math.max(230, state.levelsToast.length * 12 + 32))
       ctx.fillStyle = 'rgba(36,34,63,0.92)'; roundRect((W - tw) / 2, H - 132, tw, 34, 17); ctx.fill()
       text(fitText(state.levelsToast, tw - 24, 11.5), W / 2, H - 115, 11.5, '#FFFFFF')
     }
-    buttons.push({ ...button('▶  开始挑战', W / 2 - 101, H - 92, 202, 50, true),
-      action: () => startLevel(Math.min(state.levels.length - 1, cur - 1)) })
+    buttons.push({ ...button('▶  开始挑战 · 第' + cur + '关', W / 2 - 116, H - 92, 232, 50, true),
+      action: () => { stopMapAnim(); startLevel(Math.min(state.levels.length - 1, cur - 1)) } })
   }
 
-  return { drawHome, drawLoading, drawLevels }
+  return { drawHome, drawLoading, drawLevels, levelsScrollBy, levelsFling, stopMapAnim }
 }

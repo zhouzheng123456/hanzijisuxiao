@@ -3,6 +3,7 @@
 module.exports = function (C) {
   const { state, W, H, TOP, GEO, GUOCUI, SHANHE, SHANHAI, BENCAO, FIGURES, LOCAL_POEMS, DICT_SET, DICT_PREFIX, AD_UNIT_ID } = C
   const draw = (...a) => C.draw(...a)
+  const sfx = (name) => { try { if (C.audio && C.audio[name]) C.audio[name]() } catch (e) {} }
 function shuffle(a) {
   a = a.slice()
   for (let i = a.length - 1; i > 0; i--) {
@@ -40,9 +41,23 @@ function defaultLevels() {
 // ---------- 棋盘（闯关 / 历史人物共用） ----------
 // 统一重置一局状态：进度、失误、选择、提示、结果、旧定时器全部清零，
 // 避免倒计时结束点「再来一次」时残留上一局的消除进度/格子状态。
+// ---------- 新手引导 ----------
+// 首次进入任意玩法屏弹引导卡（storage 记已看），首页「玩法」入口可重看；
+// 引导打开时计时暂停（startTimer / PK 对手 / 点选 / 道具均拦截）。
+const GUIDE_KEY = 'guideSeenV1'
+function guideSeen() { try { return !!wx.getStorageSync(GUIDE_KEY) } catch (e) { return false } }
+function openGuide() { state.showGuide = true; draw() }
+function closeGuide() {
+  state.showGuide = false
+  try { wx.setStorageSync(GUIDE_KEY, 1) } catch (e) {}
+  draw()
+}
+function maybeShowGuide() { state.showGuide = !guideSeen() }
+
 function resetPlayState() {
   clearInterval(state.timer)
   state.timer = null
+  maybeShowGuide() // 各模式 start 均经此处：首次进玩法屏自动弹引导
   state.done = 0
   state.errors = 0
   state.sel = []
@@ -72,12 +87,15 @@ function resetPlayState() {
 
 function startTimer(onTimeout) {
   clearInterval(state.timer)
+  // 200ms 节拍：每 5 拍扣 1 秒；最后 10 秒每拍重绘，支撑倒计时胶囊红闪+心跳缩放
+  let tick = 0
   state.timer = setInterval(() => {
-    if (state.finished || state.atlasPopup || state.popup || state.inputLock || state.propConfirm || state.adPlaying) return
+    if (state.finished || state.showGuide || state.atlasPopup || state.popup || state.inputLock || state.propConfirm || state.adPlaying) return
+    if (++tick % 5 !== 0) { if (state.timeLeft <= 10) draw(); return }
     state.timeLeft--
     if (state.timeLeft <= 0) { state.timeLeft = 0; onTimeout() }
     else draw()
-  }, 1000)
+  }, 200)
 }
 
 // 闯关专用词池：从与每日/PK 共用的 state.words 中单独过滤，只保留关卡配置的
@@ -226,7 +244,7 @@ function buildBoard(size, seedWords) {
   for (let i = 0; i < total; i++) if (!cells[i]) cells[i] = pool[i % pool.length]
   const margin = 20
   const gap = 8
-  const top = state.mode === 'pk' ? TOP + 306 : TOP + 217
+  const top = state.mode === 'pk' ? TOP + 306 : TOP + 232 // 棋盘下移，给目标条+倒计时胶囊留位
   // 底部固定道具栏；棋盘根据可用高度自适应，兼顾刘海屏与小屏。
   const availH = H - top - 112
   const tileSize = Math.min((W - margin * 2 - gap * (size - 1)) / size,
@@ -313,6 +331,7 @@ function canExtendWord(word) {
 }
 // 判错反馈：空格子红闪 + toast 说明，锁定点选约900ms 后再执行 after（清选择，棋盘不刷新）
 function wrongFeedback(word, after) {
+  sfx('error')
   state.inputLock = true
   state.wrongFlash = true
   state.toastRed = true
@@ -409,7 +428,7 @@ function executeProp(type) {
   return false
 }
 function useProp(type) {
-  if (state.screen !== 'play' || state.finished || state.atlasPopup || state.popup ||
+  if (state.screen !== 'play' || state.finished || state.showGuide || state.atlasPopup || state.popup ||
       state.inputLock || state.propConfirm || state.adPlaying) return
   if (type === 'hint' && !findHintTiles().length) { propToast('暂无可提示的字块'); draw(); return }
   if (state.props[type] > 0) {
@@ -445,7 +464,7 @@ function grantPropByAd(type) {
 }
 
 function onTapTile(i) {
-  if (state.finished || state.atlasPopup || state.popup || state.inputLock || state.propConfirm || state.adPlaying) return
+  if (state.finished || state.showGuide || state.atlasPopup || state.popup || state.inputLock || state.propConfirm || state.adPlaying) return
   if (state.mode === 'poem') return onTapPoemTile(i)
   const at = state.sel.indexOf(i)
   if (at >= 0) state.sel.splice(at, 1)
@@ -454,6 +473,7 @@ function onTapTile(i) {
   // 命中且不可延长时消除
   const canExtend = canExtendWord(word)
   if (isAcceptedWord(word) && !canExtend) {
+    sfx('success')
     if (state.usedWords) state.usedWords.add(word)
     if (state.eliminatedWords) state.eliminatedWords.add(word)
     state.sel.forEach((j) => { state.tiles[j].gone = true })
@@ -490,6 +510,7 @@ function onTapTile(i) {
     })
     return
   }
+  sfx('click')
   draw()
 }
 
@@ -516,6 +537,7 @@ function closeAtlasPopup() {
 
 function finishAtlasPlay(win) {
   if (state.finished) return
+  if (win) sfx('win')
   state.finished = true
   clearInterval(state.timer)
   state.timer = null
@@ -548,6 +570,7 @@ function submitScore(mode, score, timeSec) {
 
 function finishLevel(win) {
   if (state.finished) return
+  if (win) sfx('win')
   state.finished = true
   clearInterval(state.timer)
   state.timer = null
@@ -598,6 +621,7 @@ function startDaily(){
 }
 function finishDaily(win){
   if(state.finished) return
+  if(win) sfx('win')
   state.finished=true; clearInterval(state.timer); state.timer=null
   const stars=win?(state.errors===0?3:state.timeLeft>=36?2:1):0
   state.result={win,stars,used:90-state.timeLeft}
@@ -649,7 +673,7 @@ function buildPoemBoard() {
   let di = 0
   for (let i = 0; i < total; i++) if (!cells[i]) cells[i] = disturb[di++ % disturb.length]
   const margin = 20, gap = 8
-  const top = TOP + 226
+  const top = TOP + 250 // 诗词棋盘下移，给目标条+倒计时胶囊留位
   const tileSize = Math.min((W - margin * 2 - gap * (size - 1)) / size,
     (H - top - 112 - gap * (size - 1)) / size)
   const left = (W - tileSize * size - gap * (size - 1)) / 2
@@ -669,6 +693,7 @@ function onTapPoemTile(i) {
   if (state.sel.length >= poem.lowerLine.length) {
     const word = state.sel.map((j) => state.tiles[j].ch).join('')
     if (word === poem.lowerLine) {
+      sfx('success')
       state.sel.forEach((j) => { state.tiles[j].gone = true })
       state.sel = []; state.done++; state.poemFound.push(poem); state.toast = ''
       state.popup = {
@@ -694,10 +719,12 @@ function onTapPoemTile(i) {
       return
     }
   }
+  sfx('click')
   draw()
 }
 function finishPoem(win) {
   if (state.finished) return
+  if (win) sfx('win')
   state.finished = true; clearInterval(state.timer); state.timer = null; state.popup = null
   state.result = { win, stars: win ? (state.errors === 0 ? 3 : 2) : 0, used: 120 - state.timeLeft }
   state.screen = 'result'; draw()
@@ -779,6 +806,7 @@ function onGeoEliminate(word) {
 }
 function finishGeo(win) {
   if (state.finished) return
+  if (win) sfx('win')
   state.finished = true; clearInterval(state.timer); state.timer = null; state.popup = null
   state.result = { win, stars: win ? (state.errors === 0 ? 3 : 2) : 0, used: 90 - state.timeLeft }
   state.screen = 'result'; draw()
@@ -828,6 +856,7 @@ function onZoneEliminate(word) {
 }
 function finishZone(win) {
   if (state.finished) return
+  if (win) sfx('win')
   state.finished = true; clearInterval(state.timer); state.timer = null; state.popup = null
   state.result = { win, stars: win ? (state.errors === 0 ? 3 : 2) : 0, used: 90 - state.timeLeft }
   state.screen = 'result'; draw()
@@ -850,7 +879,7 @@ function schedulePkOpp() {
   clearTimeout(state.pkTimer)
   state.pkTimer = setTimeout(() => {
     if (state.finished || state.mode !== 'pk' || state.screen !== 'play') return
-    if (!state.popup && !state.inputLock && !state.propConfirm && !state.adPlaying) {
+    if (!state.showGuide && !state.popup && !state.inputLock && !state.propConfirm && !state.adPlaying) {
       state.pkOpp++
       if (state.pkOpp >= state.target) return finishPk(false)
       draw()
@@ -860,6 +889,7 @@ function schedulePkOpp() {
 }
 function finishPk(win) {
   if (state.finished) return
+  if (win) sfx('win')
   state.finished = true; clearInterval(state.timer); state.timer = null
   clearTimeout(state.pkTimer); state.pkTimer = null; state.popup = null
   const drawGame = state.done === state.pkOpp && !win && state.done < state.target
@@ -901,5 +931,5 @@ const DYNASTY_ORDER = ['商', '西周', '东周（春秋/战国）', '秦', '西
   '东晋十六国', '南北朝', '隋', '唐', '五代十国', '宋（北宋/南宋）', '辽金西夏', '元', '明', '清', '近代']
 const RARITY_COLORS = { '传说': '#c9971c', '稀有': '#7a4fa3', '普通': '#8a7a63' }
 const figuresCache = {} // dynasty -> 人物数组
-  return { CHAPTERS, CHAPTER_ZONES, defaultLevels, startLevel, startRandomAtlasPlay, closeAtlasPopup, slotCount, PROP_DEFS, useProp, grantPropByAd, onTapTile, rankOf, loadProgress, todayStr, startDaily, startPoem, curPoem, startGeo, isZoneMode, startZone, startPk, RANK_TABS, rankAvatar, loadRank, isMyRankRow, RARITY_COLORS }
+  return { CHAPTERS, CHAPTER_ZONES, defaultLevels, openGuide, closeGuide, maybeShowGuide, startLevel, startRandomAtlasPlay, closeAtlasPopup, slotCount, PROP_DEFS, useProp, grantPropByAd, onTapTile, rankOf, loadProgress, todayStr, startDaily, startPoem, curPoem, startGeo, isZoneMode, startZone, startPk, RANK_TABS, rankAvatar, loadRank, isMyRankRow, RARITY_COLORS }
 }

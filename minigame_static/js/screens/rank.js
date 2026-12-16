@@ -51,7 +51,7 @@ module.exports = function (C) {
     if (state.mode === 'daily') {
       title = r.win ? '挑战完成' : '时间到'; subtitle = '每日一题 · 今日新知'; primary = '再来一题'; primaryAction = startDaily
     } else if (state.mode === 'poem') {
-      title = r.win ? '对句完成' : '时间到'; subtitle = '诗词 · 本局拼出 ' + state.poemFound.length + '/' + state.target + ' 联'
+      title = r.win ? '对句完成' : '时间到'; subtitle = '诗词集赋 · 本局拼出 ' + state.poemFound.length + '/' + state.target + ' 联'
       found = state.poemFound.map((p) => p.upperLine + '，' + p.lowerLine).slice(0, 2).join('\n')
       primary = '再来一局'; primaryAction = startPoem
     } else if (state.mode === 'geo') {

@@ -11,6 +11,7 @@ const SHANHAI = require('./js/shanhai')
 const BENCAO = require('./js/bencao')
 const FIGURES = require('./js/figures')
 const DICT = require('./js/dict')
+const audio = require('./js/audio')
 // 常用词校验词典：闯关/每日/PK 拼出词典内常见词也算正确（棋盘随机字拼出的常用词不再误判）
 const LOCAL_WORDS = [...new Set(LOCAL_DATA.words.filter((w) => w && w.length >= 2 && w.length <= 4))]
 const LOCAL_POEMS = LOCAL_DATA.poems
@@ -53,7 +54,7 @@ const state = {
   screen: 'loading', // loading | home | levels | play | result | rank
   loadStage: 0, loadPct: 0, loadTick: 0, loadTimer: null, loadDone: false,
   userProfile: null, avatarImg: null, homeToastTimer: null,
-  levelChapter: 0, levelsToast: '',
+  levelsToast: '', levelScroll: 0, levelScrollInit: false, // 关卡长地图滚动
   levels: [],
   levelIdx: 0,
   words: [],        // 当前关可用词条文本数组
@@ -101,7 +102,8 @@ const state = {
   hintTiles: [],      // 提示高亮的字块下标
   hintTimer: null,
   propConfirm: null,  // 看广告确认框 {type}（暂停计时）
-  adPlaying: false    // 广告播放/模拟中（暂停计时与点选）
+  adPlaying: false,   // 广告播放/模拟中（暂停计时与点选）
+  showGuide: false    // 新手引导卡（首次进玩法屏弹出，暂停计时；首页「玩法」可重看）
 }
 
 
@@ -109,7 +111,7 @@ const state = {
 const LOAD_STAGES = ['正在准备关卡…', '正在装载本地词库…', '正在整理棋盘…', '准备就绪']
 const C = {
   state, ctx, W, H, TOP, COLORS, THEME, AD_UNIT_ID, LOAD_STAGES,
-  GEO, GUOCUI, SHANHE, SHANHAI, BENCAO, FIGURES, LOCAL_WORDS, LOCAL_POEMS, DICT_SET, DICT_PREFIX,
+  GEO, GUOCUI, SHANHE, SHANHAI, BENCAO, FIGURES, LOCAL_WORDS, LOCAL_POEMS, DICT_SET, DICT_PREFIX, audio,
   buttons: [] // 当前屏可点区域，draw 时清空重建，各屏绘制时 push
 }
 const ui = require('./js/ui')(C); Object.assign(C, ui)
@@ -167,7 +169,7 @@ function draw() {
   C.buttons.length = 0
   ctx.fillStyle = COLORS.bg
   ctx.fillRect(0, 0, W, H)
-  if (state.screen === 'levels') ui.drawLevelsBackground()
+  if (state.screen === 'levels') { /* 关卡长地图背景由 drawLevels 按滚动偏移平铺绘制 */ }
   else if (state.screen === 'play' || state.screen === 'result') ui.drawModeBackground()
   else ui.drawScenery()
   if (state.screen === 'loading') { homeScreen.drawLoading(); return }
@@ -180,9 +182,18 @@ function draw() {
 C.draw = draw // 供各模块晚绑定调用
 
 // ---------- 触摸 ----------
+let levelsTouch = null // 关卡地图拖动状态 {x,y,lastY,lastT,vel,moved}
 wx.onTouchStart((e) => {
+  audio.unlock() // 首次触摸后启动背景音乐
   const t = e.touches[0]
   const x = t.clientX, y = t.clientY
+  // 新手引导卡：点任意处关闭，不穿透到下层按钮/字块
+  if (state.showGuide) { logic.closeGuide(); return }
+  if (state.screen === 'levels') {
+    homeScreen.stopMapAnim()
+    levelsTouch = { x, y, lastY: y, lastT: Date.now(), vel: 0, moved: false }
+    return // 关卡页点击在 touchEnd 判定，避免拖动误触节点
+  }
   // 弹层打开时只响应弹层按钮（最后一个），避免误触下层按钮
   const active = state.propConfirm ? C.buttons.slice(-2) : (state.popup || state.atlasPopup) ? C.buttons.slice(-1) : C.buttons
   for (const b of active) {
@@ -199,18 +210,54 @@ wx.onTouchStart((e) => {
   }
 })
 
-// 排行榜列表上下滑动
+// 排行榜列表上下滑动 / 关卡地图拖动滚动
 let rankTouchY = null
 wx.onTouchMove((e) => {
-  if (state.screen !== 'rank' || !e.touches[0]) return
+  if (!e.touches[0]) return
   const y = e.touches[0].clientY
+  if (state.screen === 'levels' && levelsTouch) {
+    const dy = y - levelsTouch.lastY
+    if (Math.abs(y - levelsTouch.y) > 8) levelsTouch.moved = true
+    if (levelsTouch.moved) {
+      const now = Date.now()
+      const dt = Math.max(1, now - levelsTouch.lastT)
+      levelsTouch.vel = levelsTouch.vel * 0.7 + (dy / dt) * 0.3
+      levelsTouch.lastT = now
+      homeScreen.levelsScrollBy(dy)
+    }
+    levelsTouch.lastY = y
+    return
+  }
+  if (state.screen !== 'rank') return
   if (rankTouchY !== null) {
     state.rankScroll = Math.max(0, (state.rankScroll || 0) + (rankTouchY - y))
     draw()
   }
   rankTouchY = y
 })
-wx.onTouchEnd(() => { rankTouchY = null })
+wx.onTouchEnd((e) => {
+  rankTouchY = null
+  if (state.screen === 'levels' && levelsTouch) {
+    const t = levelsTouch
+    levelsTouch = null
+    if (!t.moved) {
+      // 未拖动 = 点击：命中按钮/节点才触发
+      const x = t.x, y = t.y
+      for (let i = C.buttons.length - 1; i >= 0; i--) {
+        const b = C.buttons[i]
+        if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) { b.action(); return }
+      }
+    } else if (Math.abs(t.vel) > 0.05) {
+      homeScreen.levelsFling(t.vel) // 惯性滑动 + 越界回弹
+    } else {
+      homeScreen.levelsFling(0) // 静止松手也要处理越界回弹
+    }
+  }
+})
+
+// 切后台暂停背景音乐、回前台恢复
+if (wx.onHide) wx.onHide(() => audio.onHide())
+if (wx.onShow) wx.onShow(() => audio.onShow())
 
 draw()
 boot()
