@@ -1,0 +1,892 @@
+// 玩法逻辑：种词/判定/道具/各模式 start-finish/进度/排行榜数据
+// 由 game.js 拆分而来：工厂函数接收共享 context（C），跨模块调用经 C 晚绑定，避免循环依赖。
+module.exports = function (C) {
+  const { state, W, H, TOP, GEO, GUOCUI, SHANHE, FIGURES, LOCAL_POEMS, DICT_SET, DICT_PREFIX, AD_UNIT_ID } = C
+  const draw = (...a) => C.draw(...a)
+function shuffle(a) {
+  a = a.slice()
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    const t = a[i]; a[i] = a[j]; a[j] = t
+  }
+  return a
+}
+
+const CHAPTERS = ['启蒙', '进阶', '博学', '大儒']
+const CHAPTER_ZONES = [
+  ['数字天地', '动植物园', '山水景色', '城市生活', '情感心情', '家乡风物'],
+  ['数字成语', '动物成语', '山水成语', '人物成语', '情感成语', '综合大考'],
+  ['李白诗篇', '山水田园', '送别怀人', '登高望远', '四季风物', '综合大考'],
+  ['李白诗篇', '山水田园', '送别怀人', '登高望远', '四季风物', '综合大考']
+]
+function defaultLevels() {
+  const chapters = ['启蒙', '进阶', '博学', '大儒']
+  const out = []
+  for (let i = 1; i <= 120; i++) {
+    const ch = Math.floor((i - 1) / 30)
+    out.push({
+      id: i, chapter: chapters[ch], zone: CHAPTER_ZONES[ch][Math.floor(((i - 1) % 30) / 5)],
+      levelNo: i, boardSize: Math.min(8, 4 + Math.floor((i - 1) / 30)),
+      targetWords: Math.min(8, 3 + Math.floor((i - 1) / 24)),
+      timeLimitSec: Math.max(60, 90 - Math.floor((i - 1) / 4)),
+      maxDifficulty: 2, exam: false
+    })
+  }
+  return out
+}
+
+// ---------- 棋盘（闯关 / 历史人物共用） ----------
+// 统一重置一局状态：进度、失误、选择、提示、结果、旧定时器全部清零，
+// 避免倒计时结束点「再来一次」时残留上一局的消除进度/格子状态。
+function resetPlayState() {
+  clearInterval(state.timer)
+  state.timer = null
+  state.done = 0
+  state.errors = 0
+  state.sel = []
+  state.toast = ''
+  state.result = null
+  state.finished = false
+  state.tiles = []
+  state.targetQueue = []
+  state.usedWords = new Set()
+  state.eliminatedWords = new Set()
+  state.seededWords = []
+  state.geoHintWord = ''
+  if (state.zone) state.zone.hintWord = ''
+  state.popup = null
+  state.inputLock = false
+  state.wrongFlash = false
+  state.toastRed = false
+  clearTimeout(state.wrongTimer); state.wrongTimer = null
+  clearTimeout(state.pkTimer); state.pkTimer = null
+  // 道具次数每局重置：每种免费 1 次
+  state.props = { hint: 1, shuffle: 1, time: 1 }
+  state.hintTiles = []
+  clearInterval(state.hintTimer); state.hintTimer = null
+  state.propConfirm = null
+  state.adPlaying = false
+}
+
+function startTimer(onTimeout) {
+  clearInterval(state.timer)
+  state.timer = setInterval(() => {
+    if (state.finished || state.atlasPopup || state.popup || state.inputLock || state.propConfirm || state.adPlaying) return
+    state.timeLeft--
+    if (state.timeLeft <= 0) { state.timeLeft = 0; onTimeout() }
+    else draw()
+  }, 1000)
+}
+
+function startLevel(idx) {
+  const lv = state.levels[idx]
+  resetPlayState()
+  state.mode = 'level'
+  state.levelIdx = idx
+  state.target = lv.targetWords
+  state.timeLeft = lv.timeLimitSec
+  state.boardSize = lv.boardSize
+  state.playWords = state.words
+  state.playWordSet = state.wordSet
+  state.screen = 'play'
+  buildBoard(lv.boardSize, state.playWords)
+  startTimer(() => finishLevel(false))
+  draw()
+}
+
+// 历史人物：随机抽一个朝代直接开局，4×4 拼人名消除，目标 4 人 / 限时 90 秒
+// 全部使用本地 figures.js（986人），无需网络。
+function localFigures(dynasty) {
+  return FIGURES.filter((r) => r[1] === dynasty).map((r) => ({
+    name: r[0], dynasty: r[1], identity: r[2], intro: r[3], rarity: r[4], keyword: r[5]
+  }))
+}
+function startRandomAtlasPlay() {
+  const dynasty = DYNASTY_ORDER[Math.floor(Math.random() * DYNASTY_ORDER.length)]
+  let rows = figuresCache[dynasty]
+  if (!rows || !rows.length) {
+    rows = localFigures(dynasty)
+    figuresCache[dynasty] = rows
+  }
+  startAtlasPlay(dynasty, rows)
+}
+
+function startAtlasPlay(dynasty, figures) {
+  if (!figures || !figures.length) figures = localFigures(dynasty)
+  resetPlayState()
+  state.mode = 'atlas'
+  state.atlasPlayDynasty = dynasty
+  state.atlasPlayFigures = figures
+  state.atlasNameMap = {}
+  figures.forEach((f) => { state.atlasNameMap[f.name] = f })
+  state.atlasFound = []
+  state.atlasPopup = null
+  state.atlasHint = null
+  state.target = Math.min(4, figures.length)
+  state.timeLeft = 90
+  state.boardSize = 4
+  state.playWords = [...new Set(figures.map((f) => f.name).filter((n) => n.length >= 2 && n.length <= 4))]
+  state.playWordSet = new Set(state.playWords)
+  state.screen = 'play'
+  buildBoard(state.boardSize, pickAtlasNames(state.boardSize))
+  updateAtlasHint()
+  startTimer(() => finishAtlasPlay(false))
+  draw()
+}
+
+// 典故提示：从棋盘已种入、尚未拼出的人物中选一位，显示其典故词
+function updateAtlasHint() {
+  const found = new Set(state.atlasFound.map((f) => f.name))
+  const seeded = (state.seededWords || [])
+    .map((n) => state.atlasNameMap[n])
+    .filter((f) => f && f.keyword && !found.has(f.name))
+  state.atlasHint = seeded[0] || null
+}
+
+// 选种入棋盘的人名：传说低概率、稀有略低，其余随机（4×4 种约 4 个）
+function pickAtlasNames(boardSize) {
+  const want = Math.ceil(boardSize * boardSize / 5)
+  const seenName = new Set()
+  const pool = state.atlasPlayFigures.filter((f) => {
+    if (f.name.length < 2 || f.name.length > 4 || seenName.has(f.name)) return false
+    seenName.add(f.name)
+    return !(state.usedWords && state.usedWords.has(f.name)) &&
+      !(state.atlasFound || []).some((x) => x.name === f.name)
+  })
+  const weight = (f) => {
+    let w = Math.random()
+    if (f.rarity === '传说') w *= 0.25
+    else if (f.rarity === '稀有') w *= 0.7
+    return w
+  }
+  return pool.map((f) => ({ f, w: weight(f) })).sort((a, b) => b.w - a.w)
+    .slice(0, want).map((x) => x.f.name)
+}
+
+// 当前空格子数：与答案字数相符
+// 诗词=下句长；历史人物=典故提示人物名长；神州大地=类别提示词长；
+// 闯关/每日/PK=目标队列队首词长；无目标时按 4 格。选字超过格数（拼更长词）时格子随选字扩展。
+function baseSlotCount() {
+  if (state.mode === 'poem') return curPoem() ? curPoem().lowerLine.length : 4
+  if (state.mode === 'atlas') return state.atlasHint ? state.atlasHint.name.length : 4
+  if (state.mode === 'geo') return state.geoHintWord ? state.geoHintWord.length : 4
+  if (isZoneMode()) return state.zone && state.zone.hintWord ? state.zone.hintWord.length : 4
+  const head = (state.targetQueue || [])[0]
+  return head ? head.length : 4
+}
+function slotCount() {
+  return Math.max(baseSlotCount(), state.sel.length)
+}
+// 消除后维护目标队列：拼出的词在队列中则移除，否则队首出队
+function dequeueTarget(word) {
+  const q = state.targetQueue || []
+  const i = q.indexOf(word)
+  if (i >= 0) q.splice(i, 1)
+  else if (q.length) q.shift()
+}
+
+function buildBoard(size, seedWords) {
+  // 种词：互不重叠格子，保证有词可拼（防死局）
+  const total = size * size
+  const cells = new Array(total).fill('')
+  const uniq = [...new Set((seedWords || []).filter((w) => w && w.length >= 2 && w.length <= 4))]
+  let candidates = shuffle(uniq.filter((w) => !(state.usedWords && state.usedWords.has(w))))
+  // 未用词不够种满时才允许复用本局已消除的词（防小词库卡死），仍不与本盘重复
+  if (candidates.length < Math.ceil(total / 5)) {
+    const reuse = shuffle(uniq.filter((w) => state.eliminatedWords && state.eliminatedWords.has(w) && !candidates.includes(w)))
+    candidates = candidates.concat(reuse)
+  }
+  let placed = 0
+  const placedWords = []
+  for (const w of candidates) {
+    if (placedWords.includes(w)) continue
+    if (placed >= Math.ceil(total / 5)) break
+    const free = []
+    for (let i = 0; i < total; i++) if (!cells[i]) free.push(i)
+    if (free.length < w.length) break
+    const picks = shuffle(free).slice(0, w.length)
+    picks.forEach((pos, k) => { cells[pos] = w[k] })
+    placedWords.push(w)
+    if (state.usedWords) state.usedWords.add(w)
+    placed++
+  }
+  const pool = shuffle(state.playWords.join('').split(''))
+  for (let i = 0; i < total; i++) if (!cells[i]) cells[i] = pool[i % pool.length]
+  const margin = 20
+  const gap = 8
+  const top = state.mode === 'pk' ? TOP + 306 : TOP + 217
+  // 底部固定道具栏；棋盘根据可用高度自适应，兼顾刘海屏与小屏。
+  const availH = H - top - 112
+  const tileSize = Math.min((W - margin * 2 - gap * (size - 1)) / size,
+    (availH - gap * (size - 1)) / size)
+  const left = (W - tileSize * size - gap * (size - 1)) / 2
+  // 全新生成所有格子，gone 一律 false，不带上一局残留
+  state.tiles = cells.map((ch, i) => ({
+    ch,
+    x: left + (i % size) * (tileSize + gap),
+    y: top + Math.floor(i / size) * (tileSize + gap),
+    size: tileSize,
+    gone: false
+  }))
+  state.sel = []
+  state.hintTiles = []
+  state.seededWords = placedWords
+  // 闯关/每日/PK：实际种入的词即目标队列，队首决定空格子数
+  if (state.mode === 'level' || state.mode === 'daily' || state.mode === 'pk') {
+    state.targetQueue = placedWords.slice()
+  }
+}
+
+function refillTiles() {
+  if (state.mode === 'atlas') return refillAtlasTiles()
+  // 补位种入一个新目标词并入队，保证队列不空、格子数有据
+  const goneIdx = state.tiles.map((t, i) => (t.gone ? i : -1)).filter((i) => i >= 0)
+  const refillPool = [...new Set(state.playWords)].filter((w) => w.length >= 2 && w.length <= 4 &&
+    !(state.targetQueue || []).includes(w) && !(state.seededWords || []).includes(w))
+  const next = shuffle(refillPool.filter((w) => !(state.usedWords && state.usedWords.has(w))))[0] ||
+    shuffle(refillPool.filter((w) => state.eliminatedWords && state.eliminatedWords.has(w)))[0]
+  const pool = shuffle(state.playWords.join('').split(''))
+  if (next && goneIdx.length) {
+    const others = shuffle(state.tiles.map((t, i) => i).filter((i) => !state.tiles[i].gone))
+    const positions = shuffle(goneIdx).concat(others)
+    next.split('').forEach((ch, k) => {
+      const t = state.tiles[positions[k]]
+      t.ch = ch; t.gone = false
+    })
+    state.targetQueue = (state.targetQueue || []).concat(next)
+    state.seededWords = (state.seededWords || []).concat(next)
+    if (state.usedWords) state.usedWords.add(next)
+  }
+  state.tiles.forEach((t, i) => {
+    if (t.gone) { t.ch = pool[i % pool.length]; t.gone = false }
+  })
+}
+
+// 历史人物消除后补位：把一个本局还没拼出的人名种回空位，保证始终有人名可拼
+function refillAtlasTiles() {
+  const goneIdx = state.tiles.map((t, i) => (t.gone ? i : -1)).filter((i) => i >= 0)
+  const next = pickAtlasNames(state.boardSize)
+    .find((n) => !state.atlasFound.some((f) => f.name === n) && !(state.seededWords || []).includes(n)) ||
+    shuffle([...(state.eliminatedWords || [])].filter((n) => !(state.seededWords || []).includes(n)))[0]
+  const pool = shuffle(state.playWords.join('').split(''))
+  if (next) {
+    const others = shuffle(state.tiles.map((t, i) => i).filter((i) => !state.tiles[i].gone))
+    const positions = shuffle(goneIdx).concat(others)
+    next.split('').forEach((ch, k) => {
+      const t = state.tiles[positions[k]]
+      t.ch = ch; t.gone = false
+    })
+    state.seededWords = (state.seededWords || []).concat(next)
+    if (state.usedWords) state.usedWords.add(next)
+  }
+  state.tiles.forEach((t, i) => {
+    if (t.gone) { t.ch = pool[i % pool.length]; t.gone = false }
+  })
+}
+
+
+// 放宽判定模式：闯关/每日/PK 认词库+目标队列+常用词校验词典；
+// 历史人物/神州大地/诗词只认本模式答案，不放宽
+function relaxedMode() {
+  return state.mode === 'level' || state.mode === 'daily' || state.mode === 'pk'
+}
+function isAcceptedWord(word) {
+  if (state.playWordSet.has(word)) return true
+  return relaxedMode() && DICT_SET.has(word)
+}
+function canExtendWord(word) {
+  if (state.playWords.some((w) => w.length > word.length && w.startsWith(word))) return true
+  return relaxedMode() && DICT_PREFIX.has(word)
+}
+// 判错反馈：空格子红闪 + toast 说明，锁定点选约900ms 后再执行 after（刷新棋盘/清选择）
+function wrongFeedback(word, after) {
+  state.inputLock = true
+  state.wrongFlash = true
+  state.toastRed = true
+  state.toast = state.mode === 'poem'
+    ? '下句不对，再想想（扣2秒）'
+    : '「' + word + '」不是词语，扣2秒'
+  draw()
+  let n = 0
+  const blink = setInterval(() => { state.wrongFlash = !state.wrongFlash; draw(); if (++n >= 5) clearInterval(blink) }, 150)
+  clearTimeout(state.wrongTimer)
+  state.wrongTimer = setTimeout(() => {
+    clearInterval(blink)
+    state.wrongFlash = false
+    state.inputLock = false
+    state.toastRed = false
+    if (after) after()
+    draw()
+  }, 900)
+}
+
+// ---------- 辅助道具：提示 / 洗牌 / 加时 ----------
+// 每局每种免费 1 次，超出后观看激励视频获得一次
+const PROP_DEFS = [
+  { type: 'hint', icon: '提', label: '提示', color: '#F5A623' },
+  { type: 'shuffle', icon: '洗', label: '洗牌', color: '#1fae8a' },
+  { type: 'time', icon: '时', label: '加时', color: '#9B5CF6' }
+]
+function propToast(msg) {
+  state.toast = msg; state.toastRed = false
+  clearTimeout(state.propToastTimer)
+  state.propToastTimer = setTimeout(() => { if (state.toast === msg) { state.toast = ''; draw() } }, 1800)
+}
+// 当前提示目标词：诗词=下句，历史人物=典故提示人物，神州大地=类别提示词，其余=目标队列队首
+function hintTargetWord() {
+  if (state.mode === 'poem') return curPoem() ? curPoem().lowerLine : ''
+  if (state.mode === 'atlas') return state.atlasHint ? state.atlasHint.name : ''
+  if (state.mode === 'geo') return state.geoHintWord || ''
+  if (isZoneMode()) return state.zone ? state.zone.hintWord || '' : ''
+  return (state.targetQueue || [])[0] || (state.seededWords || [])[0] || ''
+}
+// 在棋盘上找一组能拼出目标词的字块下标（诗词只高亮尚未选中的字）
+function findHintTiles() {
+  const word = hintTargetWord()
+  if (!word) return []
+  let chars = word.split('')
+  if (state.mode === 'poem' && state.sel.length) {
+    const picked = state.sel.map((j) => state.tiles[j].ch)
+    chars = chars.filter((ch) => { const i = picked.indexOf(ch); if (i >= 0) { picked.splice(i, 1); return false } return true })
+  }
+  const used = new Set(state.sel)
+  const out = []
+  for (const ch of chars) {
+    const idx = state.tiles.findIndex((t, i) => !t.gone && !used.has(i) && t.ch === ch)
+    if (idx < 0) return []
+    used.add(idx); out.push(idx)
+  }
+  return out
+}
+function doHint() {
+  const idxs = findHintTiles()
+  if (!idxs.length) { propToast('暂无可提示的字块'); draw(); return false }
+  state.hintTiles = idxs
+  propToast('已高亮一组可拼字块')
+  clearInterval(state.hintTimer)
+  let n = 0
+  state.hintTimer = setInterval(() => {
+    draw()
+    if (++n >= 13) { clearInterval(state.hintTimer); state.hintTimer = null; state.hintTiles = []; draw() }
+  }, 160)
+  draw()
+  return true
+}
+function doShuffle() {
+  // 现有字块位置随机重排：字集合不变，目标词的字仍在盘面
+  const alive = state.tiles.filter((t) => !t.gone)
+  const chars = shuffle(alive.map((t) => t.ch))
+  alive.forEach((t, i) => { t.ch = chars[i] })
+  state.sel = []
+  state.hintTiles = []
+  propToast('已重新排列字块')
+  draw()
+  return true
+}
+function doAddTime() {
+  state.timeLeft += 15 // PK 模式只加自己时间，对手进度不变
+  propToast('剩余时间 +15 秒')
+  draw()
+  return true
+}
+function executeProp(type) {
+  if (type === 'hint') return doHint()
+  if (type === 'shuffle') return doShuffle()
+  if (type === 'time') return doAddTime()
+  return false
+}
+function useProp(type) {
+  if (state.screen !== 'play' || state.finished || state.atlasPopup || state.popup ||
+      state.inputLock || state.propConfirm || state.adPlaying) return
+  if (type === 'hint' && !findHintTiles().length) { propToast('暂无可提示的字块'); draw(); return }
+  if (state.props[type] > 0) {
+    state.props[type]--
+    executeProp(type)
+  } else {
+    state.propConfirm = { type } // 免费次数用完，弹看广告确认框（暂停计时）
+    draw()
+  }
+}
+// 激励视频：AD_UNIT_ID 为空或广告拉取失败时模拟播放 2 秒后发放；填真实 ID 后走微信广告，完整看完才发放
+function grantPropByAd(type) {
+  state.propConfirm = null
+  state.adPlaying = true
+  draw()
+  const finish = (ok) => {
+    state.adPlaying = false
+    if (ok) executeProp(type)
+    else { propToast('未完整观看，未获得道具'); draw() }
+  }
+  const simulate = () => {
+    propToast('广告模拟播放中…')
+    draw()
+    setTimeout(() => finish(true), 2000)
+  }
+  if (!AD_UNIT_ID || typeof wx.createRewardedVideoAd !== 'function') return simulate()
+  try {
+    const ad = wx.createRewardedVideoAd({ adUnitId: AD_UNIT_ID })
+    ad.onClose((res) => finish(!res || res.isEnded))
+    ad.onError(() => simulate())
+    ad.show().catch(() => ad.load().then(() => ad.show()).catch(simulate))
+  } catch (e) { simulate() }
+}
+
+function onTapTile(i) {
+  if (state.finished || state.atlasPopup || state.popup || state.inputLock || state.propConfirm || state.adPlaying) return
+  if (state.mode === 'poem') return onTapPoemTile(i)
+  const at = state.sel.indexOf(i)
+  if (at >= 0) state.sel.splice(at, 1)
+  else state.sel.push(i)
+  const word = state.sel.map((j) => state.tiles[j].ch).join('')
+  // 命中且不可延长时消除
+  const canExtend = canExtendWord(word)
+  if (isAcceptedWord(word) && !canExtend) {
+    if (state.usedWords) state.usedWords.add(word)
+    if (state.eliminatedWords) state.eliminatedWords.add(word)
+    state.sel.forEach((j) => { state.tiles[j].gone = true })
+    state.sel = []
+    state.done++
+    dequeueTarget(word)
+    if (state.mode === 'atlas') return onAtlasEliminate(word)
+    if (state.mode === 'geo') return onGeoEliminate(word)
+    if (isZoneMode()) return onZoneEliminate(word)
+    if (state.mode === 'pk') {
+      state.toast = '消除「' + word + '」'
+      refillTiles()
+      if (state.done >= state.target) return finishPk(true)
+      draw(); return
+    }
+    state.toast = '消除「' + word + '」'
+    refillTiles()
+    if (state.done >= state.target) return state.mode==='daily' ? finishDaily(true) : finishLevel(true)
+  } else if (state.sel.length >= baseSlotCount() && !canExtend) {
+    // 填满当前空格子仍未命中才判错：先红闪+toast 说明并锁定约900ms，再刷新棋盘扣 2 秒
+    state.errors++
+    state.timeLeft = Math.max(0, state.timeLeft - 2)
+    const wrongWord = word
+    wrongFeedback(wrongWord, () => {
+      if (state.finished) return
+      if (state.timeLeft <= 0) {
+        return state.mode === 'atlas' ? finishAtlasPlay(false) : state.mode === 'geo' ? finishGeo(false) : isZoneMode() ? finishZone(false)
+          : state.mode === 'pk' ? finishPk(state.done > state.pkOpp)
+          : state.mode==='daily' ? finishDaily(false) : finishLevel(false)
+      }
+      state.toast = ''
+      if (state.mode === 'atlas') { buildBoard(state.boardSize, pickAtlasNames(state.boardSize)); updateAtlasHint() }
+      else if (state.mode === 'geo') { buildBoard(state.boardSize, pickGeoWords()); updateGeoHint() }
+      else if (isZoneMode()) { buildBoard(state.boardSize, pickZoneWords()); updateZoneHint() }
+      else buildBoard(state.boardSize, state.playWords)
+    })
+    return
+  }
+  draw()
+}
+
+// 拼对人名：弹人物卡展示（暂停计时），记入本局名单
+function onAtlasEliminate(name) {
+  const fig = state.atlasNameMap[name]
+  refillTiles()
+  if (fig && !state.atlasFound.some((f) => f.name === fig.name)) {
+    state.atlasFound.push(fig)
+  }
+  state.toast = ''
+  updateAtlasHint()
+  state.atlasPopup = fig || null
+  if (!state.atlasPopup && state.done >= state.target) return finishAtlasPlay(true)
+  draw()
+}
+
+function closeAtlasPopup() {
+  state.atlasPopup = null
+  if (state.done >= state.target) return finishAtlasPlay(true)
+  if (state.timeLeft <= 0) return finishAtlasPlay(false)
+  draw()
+}
+
+function finishAtlasPlay(win) {
+  if (state.finished) return
+  state.finished = true
+  clearInterval(state.timer)
+  state.timer = null
+  state.atlasPopup = null
+  state.result = { win, stars: win ? (state.errors === 0 ? 3 : 2) : 0, used: 90 - state.timeLeft }
+  state.screen = 'result'
+  draw()
+}
+
+// 本地成绩记录：纯前端版本仅写入本机存储，不上传任何服务器。
+const LOCAL_SCORE_KEY = 'localScores'
+function readLocalScores() {
+  try {
+    const rows = wx.getStorageSync(LOCAL_SCORE_KEY)
+    return Array.isArray(rows) ? rows : []
+  } catch (e) { return [] }
+}
+function writeLocalScores(rows) { try { wx.setStorageSync(LOCAL_SCORE_KEY, rows) } catch (e) {} }
+function submitScore(mode, score, timeSec) {
+  const prof = state.userProfile || {}
+  const rows = readLocalScores()
+  rows.push({
+    id: Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+    nickname: prof.nickName || '汉字玩家', avatarUrl: prof.avatarUrl || '',
+    score, timeSec, mode, createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '), mine: true
+  })
+  rows.sort((a, b) => (b.score || 0) - (a.score || 0) || (a.timeSec || 999) - (b.timeSec || 999))
+  writeLocalScores(rows.slice(0, 50))
+}
+
+function finishLevel(win) {
+  if (state.finished) return
+  state.finished = true
+  clearInterval(state.timer)
+  state.timer = null
+  const lv = state.levels[state.levelIdx]
+  const used = lv.timeLimitSec - state.timeLeft
+  const stars = win ? (state.errors === 0 ? 3 : state.timeLeft >= lv.timeLimitSec * 0.4 ? 2 : 1) : 0
+  state.result = { win, stars, used }
+  state.screen = 'result'
+  if (win) {
+    const prev = state.progress.levelStars[lv.levelNo] || 0
+    if (stars > prev) { state.progress.levelStars[lv.levelNo] = stars; state.progress.totalStars += stars - prev }
+    state.progress.currentLevel = Math.max(state.progress.currentLevel || 1, Math.min(120, lv.levelNo + 1))
+    saveProgress()
+  }
+  submitScore('SPRINT', state.done * 100 + stars * 50, used)
+  draw()
+}
+
+
+// ---------- 玩家进度（本地存储） ----------
+const RANKS = [[0,'童生'],[10,'秀才'],[30,'举人'],[60,'进士'],[100,'探花'],[150,'榜眼'],[220,'状元']]
+function rankOf(stars){ let r=RANKS[0][1]; for(const [t,n] of RANKS) if(stars>=t) r=n; return r }
+function loadProgress(){
+  try{
+    const p = wx.getStorageSync('playerProgress')
+    if(p && typeof p==='object') state.progress = Object.assign(state.progress,p)
+    state.dailyDoneDate = wx.getStorageSync('dailyDoneDate') || ''
+  }catch(e){}
+  state.levelIdx = Math.max(0, Math.min(119,(state.progress.currentLevel||1)-1))
+}
+function saveProgress(){ try{ wx.setStorageSync('playerProgress', state.progress) }catch(e){} }
+function todayStr(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0') }
+
+// 每日一题：日期种子选词，4x4 消4词 90秒，不影响闯关进度；纯本地计算
+function startDaily(){
+  resetPlayState()
+  state.mode='daily'; state.target=4; state.timeLeft=90; state.boardSize=4
+  state.playWords=state.words; state.playWordSet=state.wordSet
+  state.screen='play'
+  let seed=0; for(const c of todayStr()) seed=(seed*31+c.charCodeAt(0))>>>0
+  const rnd=()=>{ seed=(seed*1664525+1013904223)>>>0; return seed/4294967296 }
+  const pool=[...new Set(state.words)].filter(w=>w.length>=2&&w.length<=4)
+  const picks=[]; const used=new Set()
+  while(picks.length<4 && used.size<pool.length){ const i=Math.floor(rnd()*pool.length); if(!used.has(i)){used.add(i);picks.push(pool[i])} }
+  buildBoard(4,picks)
+  startTimer(()=>finishDaily(false))
+  draw()
+}
+function finishDaily(win){
+  if(state.finished) return
+  state.finished=true; clearInterval(state.timer); state.timer=null
+  const stars=win?(state.errors===0?3:state.timeLeft>=36?2:1):0
+  state.result={win,stars,used:90-state.timeLeft}
+  state.screen='result'
+  if(win){ state.dailyDoneDate=todayStr(); try{wx.setStorageSync('dailyDoneDate',state.dailyDoneDate)}catch(e){} }
+  submitScore('DAILY', state.done*100+stars*50, state.result.used)
+  draw()
+}
+
+
+// ---------- 诗词：给上句拼下句，一局3联 / 120秒 ----------
+let poemsCache = null
+const POEM_FALLBACK = [
+  { upperLine:'床前明月光', lowerLine:'疑是地上霜', author:'李白', dynasty:'唐', title:'静夜思', note:'月光洒在床前，仿佛地上泛起一层秋霜。' },
+  { upperLine:'白日依山尽', lowerLine:'黄河入海流', author:'王之涣', dynasty:'唐', title:'登鹳雀楼', note:'落日傍山而没，黄河奔腾入海，气象壮阔。' },
+  { upperLine:'海内存知己', lowerLine:'天涯若比邻', author:'王勃', dynasty:'唐', title:'送杜少府之任蜀州', note:'只要有知己在，四海之内天涯也如近邻。' },
+  { upperLine:'欲穷千里目', lowerLine:'更上一层楼', author:'王之涣', dynasty:'唐', title:'登鹳雀楼', note:'想看得更远，就要再登高一层。' },
+  { upperLine:'春眠不觉晓', lowerLine:'处处闻啼鸟', author:'孟浩然', dynasty:'唐', title:'春晓', note:'春夜酣睡不知天亮，醒来处处鸟鸣。' },
+  { upperLine:'明月几时有', lowerLine:'把酒问青天', author:'苏轼', dynasty:'宋', title:'水调歌头', note:'举杯向青天发问，明月何时才有。' }
+]
+function startPoem() {
+  const rows = LOCAL_POEMS && LOCAL_POEMS.length ? LOCAL_POEMS : POEM_FALLBACK
+  const usable = rows.filter((r) => r && r.upperLine && r.lowerLine &&
+    (r.lowerLine.length === 5 || r.lowerLine.length === 7))
+  const pool = usable.length >= 3 ? usable : POEM_FALLBACK
+  resetPlayState()
+  state.mode = 'poem'; state.target = 3; state.timeLeft = 120; state.boardSize = 4
+  const seenPoem = new Set()
+  const uniqPool = pool.filter((r) => { const k = r.upperLine + '|' + r.lowerLine; if (seenPoem.has(k)) return false; seenPoem.add(k); return true })
+  state.poemQueue = shuffle(uniqPool).slice(0, 3)
+  state.poemIdx = 0; state.poemFound = []
+  state.playWords = state.words; state.playWordSet = state.wordSet
+  state.screen = 'play'
+  buildPoemBoard()
+  startTimer(() => finishPoem(false))
+  draw()
+}
+function curPoem() { return state.poemQueue[state.poemIdx] }
+function buildPoemBoard() {
+  const poem = curPoem(); if (!poem) return
+  const size = 4, total = 16
+  const cells = new Array(total).fill('')
+  const positions = shuffle([...Array(total).keys()])
+  poem.lowerLine.split('').forEach((ch, k) => { cells[positions[k]] = ch })
+  // 干扰字：其他诗句与词库单字
+  const poemRows = LOCAL_POEMS && LOCAL_POEMS.length ? LOCAL_POEMS : POEM_FALLBACK
+  const disturb = shuffle(poemRows.map((r) => r.lowerLine).join('').split('')
+    .concat(state.words.join('').split('')))
+  let di = 0
+  for (let i = 0; i < total; i++) if (!cells[i]) cells[i] = disturb[di++ % disturb.length]
+  const margin = 20, gap = 8
+  const top = TOP + 226
+  const tileSize = Math.min((W - margin * 2 - gap * (size - 1)) / size,
+    (H - top - 112 - gap * (size - 1)) / size)
+  const left = (W - tileSize * size - gap * (size - 1)) / 2
+  state.tiles = cells.map((ch, i) => ({
+    ch, x: left + (i % size) * (tileSize + gap),
+    y: top + Math.floor(i / size) * (tileSize + gap), size: tileSize, gone: false
+  }))
+  state.sel = []
+  state.hintTiles = []
+}
+function onTapPoemTile(i) {
+  if (state.inputLock) return
+  const at = state.sel.indexOf(i)
+  if (at >= 0) state.sel.splice(at, 1)
+  else state.sel.push(i)
+  const poem = curPoem()
+  if (state.sel.length >= poem.lowerLine.length) {
+    const word = state.sel.map((j) => state.tiles[j].ch).join('')
+    if (word === poem.lowerLine) {
+      state.sel.forEach((j) => { state.tiles[j].gone = true })
+      state.sel = []; state.done++; state.poemFound.push(poem); state.toast = ''
+      state.popup = {
+        title: '赏析', main: poem.upperLine + '，' + poem.lowerLine,
+        sub: (poem.dynasty || '') + ' · ' + (poem.author || '') + (poem.title ? '《' + poem.title + '》' : ''),
+        body: poem.note || '', foot: '',
+        btn: state.done >= state.target ? '完成本局' : '下一联',
+        onClose: () => {
+          if (state.done >= state.target) return finishPoem(true)
+          state.poemIdx++; buildPoemBoard(); draw()
+        }
+      }
+    } else {
+      state.errors++
+      state.timeLeft = Math.max(0, state.timeLeft - 2)
+      const wrongWord = word
+      // 红闪+toast 反馈约900ms（保留已选字展示），之后只清选择、不刷新棋盘
+      wrongFeedback(wrongWord, () => {
+        state.sel = []
+        state.toast = ''
+        if (state.timeLeft <= 0) return finishPoem(false)
+      })
+      return
+    }
+  }
+  draw()
+}
+function finishPoem(win) {
+  if (state.finished) return
+  state.finished = true; clearInterval(state.timer); state.timer = null; state.popup = null
+  state.result = { win, stars: win ? (state.errors === 0 ? 3 : 2) : 0, used: 120 - state.timeLeft }
+  state.screen = 'result'; draw()
+}
+
+// ---------- 神州大地：随机省份拼词，消4词 / 90秒 ----------
+// 直接使用本地 geo.js 全量省份词库，无网络依赖。
+let geoCache = null // 省份 -> {词: 类别}
+function startGeo() {
+  if (!geoCache) {
+    const local = {}
+    Object.keys(GEO).forEach((prov) => {
+      local[prov] = {}
+      Object.keys(GEO[prov]).forEach((cat) => GEO[prov][cat].forEach((w) => { local[prov][w] = cat }))
+    })
+    geoCache = local
+  }
+  const data = geoCache
+  const provs = Object.keys(data).filter((p) => Object.keys(data[p]).length >= 4)
+  const prov = provs[Math.floor(Math.random() * provs.length)]
+  resetPlayState()
+  state.mode = 'geo'; state.geoProv = prov; state.geoFound = []; state.geoHintCat = ''
+  state.geoWordCat = Object.assign({}, data[prov])
+  state.playWords = Object.keys(state.geoWordCat)
+  state.playWordSet = new Set(state.playWords)
+  state.target = 4; state.timeLeft = 90; state.boardSize = 4
+  state.screen = 'play'
+  buildBoard(4, pickGeoWords()); updateGeoHint()
+  startTimer(() => finishGeo(false))
+  draw()
+}
+// 通用专区引擎（神州大地/国粹/山河湖海共用）：选词、提示、补位、弹卡、结算参数化
+function isZoneMode() { return state.mode === 'guocui' || state.mode === 'shanhe' }
+function pickSeedWords(foundWords) {
+  const found = new Set(foundWords)
+  const uniq = [...new Set(state.playWords)].filter((w) => !found.has(w) &&
+    !(state.usedWords && state.usedWords.has(w)) && !(state.seededWords || []).includes(w))
+  if (uniq.length) return shuffle(uniq).slice(0, 4)
+  return shuffle([...(state.eliminatedWords || [])].filter((w) => !(state.seededWords || []).includes(w))).slice(0, 4)
+}
+function refillSeededWord(next) {
+  const goneIdx = state.tiles.map((t, i) => (t.gone ? i : -1)).filter((i) => i >= 0)
+  const pool = shuffle(state.playWords.join('').split(''))
+  if (next) {
+    const others = shuffle(state.tiles.map((t, i) => i).filter((i) => !state.tiles[i].gone))
+    const positions = shuffle(goneIdx).concat(others)
+    next.split('').forEach((ch, k) => {
+      const t = state.tiles[positions[k]]; t.ch = ch; t.gone = false
+    })
+    state.seededWords = (state.seededWords || []).concat(next)
+    if (state.usedWords) state.usedWords.add(next)
+  }
+  state.tiles.forEach((t, i) => {
+    if (t.gone) { t.ch = pool[i % pool.length]; t.gone = false }
+  })
+}
+function hintFromSeeded(foundWords) {
+  const found = new Set(foundWords)
+  const seeded = (state.seededWords || []).filter((w) => !found.has(w))
+  return seeded.length ? seeded[0] : ''
+}
+function pickGeoWords() { return pickSeedWords(state.geoFound.map((x) => x.word)) }
+function updateGeoHint() {
+  state.geoHintWord = hintFromSeeded(state.geoFound.map((x) => x.word))
+  state.geoHintCat = state.geoHintWord ? state.geoWordCat[state.geoHintWord] : ''
+}
+function onGeoEliminate(word) {
+  const cat = state.geoWordCat[word] || ''
+  if (!state.geoFound.some((x) => x.word === word)) state.geoFound.push({ word, cat })
+  refillSeededWord(pickGeoWords()[0])
+  state.toast = ''; updateGeoHint()
+  state.popup = {
+    title: '神州大地 · ' + state.geoProv, main: word, sub: state.geoProv + ' · ' + cat,
+    body: '', foot: '已拼 ' + state.done + '/' + state.target + ' 词',
+    btn: state.done >= state.target ? '点亮' + state.geoProv : '继续',
+    onClose: () => { if (state.done >= state.target) return finishGeo(true); draw() }
+  }
+  draw()
+}
+function finishGeo(win) {
+  if (state.finished) return
+  state.finished = true; clearInterval(state.timer); state.timer = null; state.popup = null
+  state.result = { win, stars: win ? (state.errors === 0 ? 3 : 2) : 0, used: 90 - state.timeLeft }
+  state.screen = 'result'; draw()
+}
+
+// ---------- 国粹专区 / 山河湖海专区（随机分区 -> 直接消） ----------
+// 全部使用本地专区词库，无网络依赖。
+const ZONE_DEFS = {
+  guocui: { title: '国粹专区', data: GUOCUI, winText: '国粹达人', againLabel: '再来一局 · 随机分区' },
+  shanhe: { title: '山河湖海', data: SHANHE, winText: '踏遍山河', againLabel: '再来一局 · 随机类别' }
+}
+function startZone(key) {
+  const def = ZONE_DEFS[key]
+  const data = def.data
+  const sections = Object.keys(data).filter((sec) =>
+    [...new Set((data[sec] || []).filter((w) => w.length >= 2 && w.length <= 4))].length >= 4)
+  const section = sections[Math.floor(Math.random() * sections.length)]
+  const words = [...new Set((data[section] || []).filter((w) => w.length >= 2 && w.length <= 4))]
+  resetPlayState()
+  state.mode = key
+  state.zone = { key, title: def.title, section, words, found: [], hintWord: '',
+    winText: def.winText, againLabel: def.againLabel, againAction: () => startZone(key) }
+  state.playWords = words
+  state.playWordSet = new Set(words)
+  state.target = 4; state.timeLeft = 90; state.boardSize = 4
+  state.screen = 'play'
+  buildBoard(4, pickZoneWords()); updateZoneHint()
+  startTimer(() => finishZone(false))
+  draw()
+}
+function pickZoneWords() { return pickSeedWords(state.zone.found) }
+function updateZoneHint() { state.zone.hintWord = hintFromSeeded(state.zone.found) }
+function onZoneEliminate(word) {
+  const z = state.zone
+  if (!z.found.includes(word)) z.found.push(word)
+  refillSeededWord(pickZoneWords()[0])
+  state.toast = ''; updateZoneHint()
+  state.popup = {
+    title: z.title + ' · ' + z.section, main: word, sub: z.section,
+    body: '', foot: '已拼 ' + state.done + '/' + state.target + ' 词',
+    btn: state.done >= state.target ? '完成本局' : '继续',
+    onClose: () => { if (state.done >= state.target) return finishZone(true); draw() }
+  }
+  draw()
+}
+function finishZone(win) {
+  if (state.finished) return
+  state.finished = true; clearInterval(state.timer); state.timer = null; state.popup = null
+  state.result = { win, stars: win ? (state.errors === 0 ? 3 : 2) : 0, used: 90 - state.timeLeft }
+  state.screen = 'result'; draw()
+}
+
+// ---------- PK对战：人机1v1同题竞速，先消5词 / 120秒 ----------
+function startPk() {
+  resetPlayState()
+  state.mode = 'pk'; state.target = 5; state.timeLeft = 120; state.boardSize = 4
+  state.pkOpp = 0; state.pkDelta = 0
+  try { state.pkScore = wx.getStorageSync('pkScore') || 0 } catch (e) { state.pkScore = 0 }
+  state.playWords = state.words; state.playWordSet = state.wordSet
+  state.screen = 'play'
+  buildBoard(4, state.playWords)
+  startTimer(() => finishPk(state.done > state.pkOpp))
+  schedulePkOpp()
+  draw()
+}
+function schedulePkOpp() {
+  clearTimeout(state.pkTimer)
+  state.pkTimer = setTimeout(() => {
+    if (state.finished || state.mode !== 'pk' || state.screen !== 'play') return
+    if (!state.popup && !state.inputLock && !state.propConfirm && !state.adPlaying) {
+      state.pkOpp++
+      if (state.pkOpp >= state.target) return finishPk(false)
+      draw()
+    }
+    schedulePkOpp()
+  }, 2500 + Math.random() * 2000)
+}
+function finishPk(win) {
+  if (state.finished) return
+  state.finished = true; clearInterval(state.timer); state.timer = null
+  clearTimeout(state.pkTimer); state.pkTimer = null; state.popup = null
+  const drawGame = state.done === state.pkOpp && !win && state.done < state.target
+  state.pkDelta = win ? 20 : drawGame ? 0 : -10
+  state.pkScore = Math.max(0, (state.pkScore || 0) + state.pkDelta)
+  try { wx.setStorageSync('pkScore', state.pkScore) } catch (e) {}
+  state.result = { win, drawGame, stars: win ? 3 : 0, used: 120 - state.timeLeft }
+  submitScore('PK', state.done * 100 + (win ? 200 : drawGame ? 50 : 0), state.result.used)
+  state.screen = 'result'; draw()
+}
+
+// ---------- 本地成绩榜（首页入口已隐藏，仅保留内部页面兼容） ----------
+const RANK_TABS = [['ALL', '全部'], ['SPRINT', '闯关'], ['DAILY', '每日'], ['PK', 'PK']]
+function rankAvatar() { return null }
+function loadRank(tab) {
+  state.screen = 'rank'
+  if (tab) state.rankTab = tab
+  const tabKey = state.rankTab
+  state.rankRows = readLocalScores()
+    .filter((r) => tabKey === 'ALL' || r.mode === tabKey)
+    .sort((a, b) => (b.score || 0) - (a.score || 0) || (a.timeSec || 999) - (b.timeSec || 999))
+    .map((r) => Object.assign({}, r, { mine: true }))
+  state.rankLoading = false
+  state.rankOffline = false
+  state.rankScroll = 0
+  draw()
+}
+function isMyRankRow(row) {
+  if (!row) return false
+  if (row.mine) return true
+  const prof = state.userProfile
+  return !!(prof && prof.nickName && row.nickname === prof.nickName &&
+    (row.avatarUrl || '') === (prof.avatarUrl || ''))
+}
+
+
+// ---------- 历史人物 ----------
+const DYNASTY_ORDER = ['商', '西周', '东周（春秋/战国）', '秦', '西汉', '东汉', '三国', '西晋',
+  '东晋十六国', '南北朝', '隋', '唐', '五代十国', '宋（北宋/南宋）', '辽金西夏', '元', '明', '清', '近代']
+const RARITY_COLORS = { '传说': '#c9971c', '稀有': '#7a4fa3', '普通': '#8a7a63' }
+const figuresCache = {} // dynasty -> 人物数组
+  return { CHAPTERS, CHAPTER_ZONES, defaultLevels, startLevel, startRandomAtlasPlay, closeAtlasPopup, slotCount, PROP_DEFS, useProp, grantPropByAd, onTapTile, rankOf, loadProgress, todayStr, startDaily, startPoem, curPoem, startGeo, isZoneMode, startZone, startPk, RANK_TABS, rankAvatar, loadRank, isMyRankRow, RARITY_COLORS }
+}
