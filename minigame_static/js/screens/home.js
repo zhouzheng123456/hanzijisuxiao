@@ -1,4 +1,4 @@
-// 首页 / 品牌加载页 / 选关屏：新中式山水底与现代休闲卡片。
+// 首页 / 品牌加载页 / 关卡屏：新中式山水底与现代休闲卡片。
 module.exports = function (C) {
   const { roundRect, text, textB, serifB, fitText, purpleGrad, card, softFill, button, pill, icon } = C
   const { ctx, state, W, H, TOP, COLORS, buttons, LOAD_STAGES, CHAPTERS, CHAPTER_ZONES } = C
@@ -105,7 +105,7 @@ module.exports = function (C) {
     buttons.push({ x: mx, y, w: mw, h: dh, action: startDaily })
     y += dh + 14 * u
 
-    // 主闯关按钮与选关入口。
+    // 主闯关按钮与关卡入口。
     const bh = 64 * u, selW = 76, mainW = mw - selW - 10
     ctx.save(); ctx.shadowColor = 'rgba(101,88,245,0.32)'; ctx.shadowBlur = 20; ctx.shadowOffsetY = 8
     ctx.fillStyle = purpleGrad(mx, y, mainW); roundRect(mx, y, mainW, bh, 19); ctx.fill(); ctx.restore()
@@ -117,7 +117,7 @@ module.exports = function (C) {
     buttons.push({ x: mx, y, w: mainW, h: bh, action: () => startLevel(state.levelIdx) })
     card(mx + mainW + 10, y, selW, bh, 19)
     icon('trophy', mx + mainW + 10 + selW / 2, y + bh * 0.29, 22, '#D99A2B')
-    textB('选关', mx + mainW + 10 + selW / 2, y + bh * 0.61, 12, COLORS.navy)
+    textB('关卡', mx + mainW + 10 + selW / 2, y + bh * 0.61, 12, COLORS.navy)
     text('120关', mx + mainW + 10 + selW / 2, y + bh * 0.84, 9, COLORS.sub)
     buttons.push({ x: mx + mainW + 10, y, w: selW, h: bh, action: () => {
       state.levelChapter = Math.floor(state.levelIdx / 30)
@@ -125,16 +125,18 @@ module.exports = function (C) {
     } })
     y += bh + 14 * u
 
-    // 六个玩法入口，统一图标徽章与卡片节奏。
-    const gap = 10, gw = (mw - gap) / 2
-    const gridBottom = H - 64
-    const gh = Math.max(58, Math.min(94 * u, (gridBottom - y - gap * 2) / 3))
+    // 八个玩法入口（4 行 2 列），统一图标徽章与卡片节奏；高度自适应不溢出。
+    const gap = 8, gw = (mw - gap) / 2
+    const gridBottom = H - 42
+    const gh = Math.max(42, Math.min(78 * u, (gridBottom - y - gap * 3) / 4))
     const cells = [
       { icon: '历', name: '历史人物', sub: '风流才俊 · 传世名人', color: '#28A987', bg: '#E7F7F0', action: startRandomAtlasPlay },
       { icon: '诗', name: '诗词', sub: '唐诗宋词 · 诗意人生', color: '#D99932', bg: '#FFF3D9', action: startPoem },
-      { icon: '州', name: '神州大地', sub: '遍览中华 · 大美山河', color: '#E65353', bg: '#FFF0EA', action: startGeo },
+      { icon: '省', name: '省区特色', sub: '34省特色 · 点亮家乡', color: '#E65353', bg: '#FFF0EA', action: startGeo },
       { icon: '粹', name: '国粹专区', sub: '国家记忆 · 时代篇章', color: '#C9434D', bg: '#FDECEF', action: () => startZone('guocui') },
       { icon: '川', name: '山河湖海', sub: '名山大川 · 壮丽河山', color: '#4B7BEC', bg: '#EAF1FF', action: () => startZone('shanhe') },
+      { icon: '神', name: '异兽神祇', sub: '山海异兽 · 上古传说', color: '#E9C46A', bg: '#2B2B33', action: () => startZone('shanhai') },
+      { icon: '侠', name: '本草武侠', sub: '中药本草 · 兵器武侠', color: '#1F8A70', bg: '#E6F4EA', action: () => startZone('bencao') },
       { icon: '战', name: 'PK对战', sub: '人机对战 · 一较高下', color: '#8D5CF6', bg: '#F1EBFF', action: startPk }
     ]
     cells.forEach((c, i) => {
@@ -142,7 +144,7 @@ module.exports = function (C) {
       card(x, cy, gw, gh, 18)
       const isz = Math.min(34, gh - 20), ix = x + 11, iy = cy + (gh - isz) / 2
       ctx.fillStyle = c.bg; roundRect(ix, iy, isz, isz, 11); ctx.fill()
-      textB(c.icon, ix + isz / 2, cy + gh / 2 + 0.5, 16, c.color)
+      textB(c.icon, ix + isz / 2, cy + gh / 2 + 0.5, gh < 56 ? 14 : 16, c.color)
       const tx = ix + isz + 8
       textB(c.name, tx, cy + gh * 0.38, 13, COLORS.navy, 'left')
       text(fitText(c.sub, gw - (tx - x) - 15, 8.5), tx, cy + gh * 0.70, 8.5, COLORS.sub, 'left')
@@ -150,7 +152,7 @@ module.exports = function (C) {
       buttons.push({ x, y: cy, w: gw, h: gh, action: c.action })
     })
 
-    // 纯前端版本不展示排行榜与分享好友入口，六宫格自然铺满内容区。
+    // 纯前端版本不展示排行榜与分享好友入口，八入口铺满内容区。
 
     if (state.homeToast) {
       const tw = Math.min(W - 32, Math.max(220, state.homeToast.length * 13 + 32))
@@ -185,8 +187,8 @@ module.exports = function (C) {
     const ch = state.levelChapter
     const cur = state.progress.currentLevel || 1
     const levelStars = state.progress.levelStars || {}
-    textB('选 关', W / 2, TOP + 22, 25, COLORS.navy)
-    text('选择关卡，挑战更高难度', W / 2, TOP + 50, 11, COLORS.sub)
+    textB('关 卡', W / 2, TOP + 22, 25, COLORS.navy)
+    text('沿山水小路，挑战更高难度', W / 2, TOP + 50, 11, COLORS.sub)
     pill(18, TOP + 7, 70, 34)
     text('‹ 返回', 53, TOP + 24, 12, COLORS.navy)
     buttons.push({ x: 18, y: TOP + 7, w: 70, h: 34, action: () => { state.screen = 'home'; draw() } })
@@ -205,36 +207,85 @@ module.exports = function (C) {
       buttons.push({ x, y: tabY, w: tabW, h: tabH, action: () => { state.levelChapter = i; state.levelsToast = ''; draw() } })
     })
 
-    const zones = CHAPTER_ZONES[ch]
-    const areaY = tabY + tabH + 15
-    const bottomH = 103
-    const rowH = Math.min(76, (H - areaY - bottomH) / 6)
-    const cellGap = 8, cellW = (mw - cellGap * 4) / 5
-    zones.forEach((zone, zi) => {
-      const ry = areaY + zi * rowH
-      for (let k = 0; k < 5; k++) {
-        const levelNo = ch * 30 + zi * 5 + k + 1
-        const idx = levelNo - 1
-        const count = levelStars[levelNo] || levelStars[String(levelNo)] || 0
-        const unlocked = levelNo <= cur || count > 0
-        const isCur = levelNo === cur
-        const x = mx + k * (cellW + cellGap), cellH = rowH - 8
-        if (isCur) {
-          ctx.save(); ctx.shadowColor = 'rgba(233,162,59,0.30)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 4
-          ctx.fillStyle = '#FFF9E9'; roundRect(x, ry + 2, cellW, cellH, 15); ctx.fill(); ctx.restore()
-          ctx.strokeStyle = '#E9B44E'; ctx.lineWidth = 1.5; roundRect(x, ry + 2, cellW, cellH, 15); ctx.stroke(); ctx.lineWidth = 1
-        } else card(x, ry + 2, cellW, cellH, 15)
-        icon('crown', x + cellW / 2, ry + 13, 13, unlocked ? '#D99A2B' : '#CFCCD6')
-        textB(String(levelNo), x + cellW / 2, ry + cellH * 0.54, 16, unlocked ? COLORS.navy : '#AAA6B3')
-        stars(x + cellW / 2, ry + cellH - 7, count, 6)
-        buttons.push({ x, y: ry + 2, w: cellW, h: cellH, action: () => {
-          if (unlocked) startLevel(idx)
-          else { state.levelsToast = '第' + levelNo + '关未解锁，先通关前面的关卡'; draw() }
-        } })
+    // 地图模式：30 个节点沿 S 形蛇形路径排布（6 行 × 5 列，逐行左右交替）
+    const areaY = tabY + tabH + 26
+    const areaBottom = H - 128
+    const rows = 6, cols = 5
+    const rowH = (areaBottom - areaY) / rows
+    const colW = mw / cols
+    const nodeR = Math.max(17, Math.min(24, colW * 0.34, rowH * 0.36))
+    const centers = []
+    for (let i = 0; i < 30; i++) {
+      const row = Math.floor(i / cols), k = i % cols
+      const col = row % 2 === 0 ? k : cols - 1 - k
+      // 轻微纵向起伏，让路径更像蜿蜒小路
+      const wobble = Math.sin(i * 1.7) * Math.min(5, rowH * 0.08)
+      centers.push({ x: mx + colW * (col + 0.5), y: areaY + rowH * (row + 0.5) + wobble })
+    }
+    // 虚线路径连接节点（白底描边 + 金色虚线）
+    const tracePath = () => {
+      ctx.beginPath()
+      centers.forEach((c, i) => { if (!i) ctx.moveTo(c.x, c.y); else ctx.lineTo(c.x, c.y) })
+    }
+    ctx.save()
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round'
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 7; tracePath(); ctx.stroke()
+    ctx.strokeStyle = 'rgba(217,154,43,0.75)'; ctx.lineWidth = 3
+    if (ctx.setLineDash) ctx.setLineDash([1, 9])
+    tracePath(); ctx.stroke()
+    if (ctx.setLineDash) ctx.setLineDash([])
+    ctx.restore()
+
+    centers.forEach((c, i) => {
+      const levelNo = ch * 30 + i + 1
+      const idx = levelNo - 1
+      const count = levelStars[levelNo] || levelStars[String(levelNo)] || 0
+      const unlocked = levelNo <= cur || count > 0
+      const isCur = levelNo === cur
+      const r = isCur ? nodeR * 1.22 : nodeR
+      if (isCur) {
+        // 当前关脉冲光圈（双圈静态呈现）
+        ctx.strokeStyle = 'rgba(115,91,250,0.35)'; ctx.lineWidth = 5
+        ctx.beginPath(); ctx.arc(c.x, c.y, r + 7, 0, Math.PI * 2); ctx.stroke()
+        ctx.strokeStyle = 'rgba(115,91,250,0.18)'; ctx.lineWidth = 4
+        ctx.beginPath(); ctx.arc(c.x, c.y, r + 13, 0, Math.PI * 2); ctx.stroke()
+        ctx.lineWidth = 1
       }
+      ctx.save()
+      ctx.shadowColor = isCur ? 'rgba(101,88,245,0.45)' : 'rgba(69,52,112,0.22)'
+      ctx.shadowBlur = isCur ? 16 : 9; ctx.shadowOffsetY = 4
+      if (isCur) ctx.fillStyle = purpleGrad(c.x - r, c.y - r, r * 2)
+      else if (count > 0) { const g = ctx.createLinearGradient(c.x - r, c.y - r, c.x + r, c.y + r); g.addColorStop(0, '#F7C948'); g.addColorStop(1, '#E79A2E'); ctx.fillStyle = g }
+      else if (unlocked) ctx.fillStyle = '#FFFFFF'
+      else ctx.fillStyle = 'rgba(190,190,198,0.92)'
+      ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, Math.PI * 2); ctx.fill()
+      ctx.restore()
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 2.5
+      ctx.beginPath(); ctx.arc(c.x, c.y, r - 1, 0, Math.PI * 2); ctx.stroke(); ctx.lineWidth = 1
+      if (!unlocked) {
+        // 小锁
+        ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2
+        ctx.beginPath(); ctx.arc(c.x, c.y - 3, 5, Math.PI, 0); ctx.stroke()
+        ctx.fillStyle = '#FFFFFF'; roundRect(c.x - 6, c.y - 3, 12, 10, 2); ctx.fill()
+        ctx.lineWidth = 1
+      } else {
+        textB(String(levelNo), c.x, c.y - (count > 0 ? 4 : 0), isCur ? 16 : 14,
+          isCur || count > 0 ? '#FFFFFF' : COLORS.navy)
+        if (count > 0) stars(c.x, c.y + r * 0.48, count, 5.5)
+      }
+      if (isCur) icon('crown', c.x, c.y - r - 11, 17, '#D99A2B')
+      const hit = Math.max(r + 6, 26)
+      buttons.push({ x: c.x - hit, y: c.y - hit, w: hit * 2, h: hit * 2, action: () => {
+        if (unlocked) startLevel(idx)
+        else { state.levelsToast = '第' + levelNo + '关未解锁，先通关前面的关卡'; draw() }
+      } })
     })
-    if (state.levelsToast) text(state.levelsToast, W / 2, H - 122, 11.5, COLORS.red)
-    buttons.push({ ...button('▶  开始挑战', W / 2 - 101, H - 112, 202, 50, true),
+    if (state.levelsToast) {
+      const tw = Math.min(W - 32, Math.max(230, state.levelsToast.length * 12 + 32))
+      ctx.fillStyle = 'rgba(36,34,63,0.92)'; roundRect((W - tw) / 2, H - 132, tw, 34, 17); ctx.fill()
+      text(fitText(state.levelsToast, tw - 24, 11.5), W / 2, H - 115, 11.5, '#FFFFFF')
+    }
+    buttons.push({ ...button('▶  开始挑战', W / 2 - 101, H - 92, 202, 50, true),
       action: () => startLevel(Math.min(state.levels.length - 1, cur - 1)) })
   }
 

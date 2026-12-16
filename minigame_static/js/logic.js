@@ -1,7 +1,7 @@
 // 玩法逻辑：种词/判定/道具/各模式 start-finish/进度/排行榜数据
 // 由 game.js 拆分而来：工厂函数接收共享 context（C），跨模块调用经 C 晚绑定，避免循环依赖。
 module.exports = function (C) {
-  const { state, W, H, TOP, GEO, GUOCUI, SHANHE, FIGURES, LOCAL_POEMS, DICT_SET, DICT_PREFIX, AD_UNIT_ID } = C
+  const { state, W, H, TOP, GEO, GUOCUI, SHANHE, SHANHAI, BENCAO, FIGURES, LOCAL_POEMS, DICT_SET, DICT_PREFIX, AD_UNIT_ID } = C
   const draw = (...a) => C.draw(...a)
 function shuffle(a) {
   a = a.slice()
@@ -28,6 +28,8 @@ function defaultLevels() {
       id: i, chapter: chapters[ch], zone: CHAPTER_ZONES[ch][Math.floor(((i - 1) % 30) / 5)],
       levelNo: i, boardSize: Math.min(8, 4 + Math.floor((i - 1) / 30)),
       targetWords: Math.min(8, 3 + Math.floor((i - 1) / 24)),
+      // 闯关目标词统一为四字成语（第一章启蒙篇同样适配）
+      minWordLength: 4, maxWordLength: 4,
       timeLimitSec: Math.max(60, 90 - Math.floor((i - 1) / 4)),
       maxDifficulty: 2, exam: false
     })
@@ -78,6 +80,16 @@ function startTimer(onTimeout) {
   }, 1000)
 }
 
+// 闯关专用词池：从与每日/PK 共用的 state.words 中单独过滤，只保留关卡配置的
+// 四字成语。种词、补位和目标队列都以 playWords 为准；
+// 每日一题与 PK 仍使用完整 state.words 与常用词放宽判定，不受影响。
+function levelWordPool(lv) {
+  const minLength = lv.minWordLength || 4
+  const maxLength = lv.maxWordLength || 4
+  return [...new Set(state.words)].filter((w) =>
+    w && w.length >= minLength && w.length <= maxLength)
+}
+
 function startLevel(idx) {
   const lv = state.levels[idx]
   resetPlayState()
@@ -86,8 +98,8 @@ function startLevel(idx) {
   state.target = lv.targetWords
   state.timeLeft = lv.timeLimitSec
   state.boardSize = lv.boardSize
-  state.playWords = state.words
-  state.playWordSet = state.wordSet
+  state.playWords = levelWordPool(lv)
+  state.playWordSet = new Set(state.playWords)
   state.screen = 'play'
   buildBoard(lv.boardSize, state.playWords)
   startTimer(() => finishLevel(false))
@@ -164,7 +176,7 @@ function pickAtlasNames(boardSize) {
 }
 
 // 当前空格子数：与答案字数相符
-// 诗词=下句长；历史人物=典故提示人物名长；神州大地=类别提示词长；
+// 诗词=下句长；历史人物=典故提示人物名长；省区特色=类别提示词长；
 // 闯关/每日/PK=目标队列队首词长；无目标时按 4 格。选字超过格数（拼更长词）时格子随选字扩展。
 function baseSlotCount() {
   if (state.mode === 'poem') return curPoem() ? curPoem().lowerLine.length : 4
@@ -285,10 +297,11 @@ function refillAtlasTiles() {
 }
 
 
-// 放宽判定模式：闯关/每日/PK 认词库+目标队列+常用词校验词典；
-// 历史人物/神州大地/诗词只认本模式答案，不放宽
+// 放宽判定模式：每日/PK 认词库+目标队列+常用词校验词典；
+// 闯关只认四字成语词库（两/三字常用词不消除、不计进度）；
+// 历史人物/省区特色/诗词只认本模式答案，不放宽
 function relaxedMode() {
-  return state.mode === 'level' || state.mode === 'daily' || state.mode === 'pk'
+  return state.mode === 'daily' || state.mode === 'pk'
 }
 function isAcceptedWord(word) {
   if (state.playWordSet.has(word)) return true
@@ -298,7 +311,7 @@ function canExtendWord(word) {
   if (state.playWords.some((w) => w.length > word.length && w.startsWith(word))) return true
   return relaxedMode() && DICT_PREFIX.has(word)
 }
-// 判错反馈：空格子红闪 + toast 说明，锁定点选约900ms 后再执行 after（刷新棋盘/清选择）
+// 判错反馈：空格子红闪 + toast 说明，锁定点选约900ms 后再执行 after（清选择，棋盘不刷新）
 function wrongFeedback(word, after) {
   state.inputLock = true
   state.wrongFlash = true
@@ -332,7 +345,7 @@ function propToast(msg) {
   clearTimeout(state.propToastTimer)
   state.propToastTimer = setTimeout(() => { if (state.toast === msg) { state.toast = ''; draw() } }, 1800)
 }
-// 当前提示目标词：诗词=下句，历史人物=典故提示人物，神州大地=类别提示词，其余=目标队列队首
+// 当前提示目标词：诗词=下句，历史人物=典故提示人物，省区特色=类别提示词，其余=目标队列队首
 function hintTargetWord() {
   if (state.mode === 'poem') return curPoem() ? curPoem().lowerLine : ''
   if (state.mode === 'atlas') return state.atlasHint ? state.atlasHint.name : ''
@@ -460,22 +473,20 @@ function onTapTile(i) {
     refillTiles()
     if (state.done >= state.target) return state.mode==='daily' ? finishDaily(true) : finishLevel(true)
   } else if (state.sel.length >= baseSlotCount() && !canExtend) {
-    // 填满当前空格子仍未命中才判错：先红闪+toast 说明并锁定约900ms，再刷新棋盘扣 2 秒
+    // 填满当前空格子仍未命中才判错：红闪+toast 说明并锁定约900ms，扣 2 秒后只清空已选，
+    // 棋盘字块保持不变，玩家可继续在原棋盘找词（全模式统一，不再刷新棋盘）
     state.errors++
     state.timeLeft = Math.max(0, state.timeLeft - 2)
     const wrongWord = word
     wrongFeedback(wrongWord, () => {
+      state.sel = []
+      state.toast = ''
       if (state.finished) return
       if (state.timeLeft <= 0) {
         return state.mode === 'atlas' ? finishAtlasPlay(false) : state.mode === 'geo' ? finishGeo(false) : isZoneMode() ? finishZone(false)
           : state.mode === 'pk' ? finishPk(state.done > state.pkOpp)
           : state.mode==='daily' ? finishDaily(false) : finishLevel(false)
       }
-      state.toast = ''
-      if (state.mode === 'atlas') { buildBoard(state.boardSize, pickAtlasNames(state.boardSize)); updateAtlasHint() }
-      else if (state.mode === 'geo') { buildBoard(state.boardSize, pickGeoWords()); updateGeoHint() }
-      else if (isZoneMode()) { buildBoard(state.boardSize, pickZoneWords()); updateZoneHint() }
-      else buildBoard(state.boardSize, state.playWords)
     })
     return
   }
@@ -674,7 +685,7 @@ function onTapPoemTile(i) {
       state.errors++
       state.timeLeft = Math.max(0, state.timeLeft - 2)
       const wrongWord = word
-      // 红闪+toast 反馈约900ms（保留已选字展示），之后只清选择、不刷新棋盘
+      // 红闪+toast 反馈约900ms（保留已选字展示），之后只清选择、不刷新棋盘（与全模式一致）
       wrongFeedback(wrongWord, () => {
         state.sel = []
         state.toast = ''
@@ -692,7 +703,7 @@ function finishPoem(win) {
   state.screen = 'result'; draw()
 }
 
-// ---------- 神州大地：随机省份拼词，消4词 / 90秒 ----------
+// ---------- 省区特色：随机省份拼词，消4词 / 90秒 ----------
 // 直接使用本地 geo.js 全量省份词库，无网络依赖。
 let geoCache = null // 省份 -> {词: 类别}
 function startGeo() {
@@ -718,8 +729,8 @@ function startGeo() {
   startTimer(() => finishGeo(false))
   draw()
 }
-// 通用专区引擎（神州大地/国粹/山河湖海共用）：选词、提示、补位、弹卡、结算参数化
-function isZoneMode() { return state.mode === 'guocui' || state.mode === 'shanhe' }
+// 通用专区引擎（省区特色/国粹/山河湖海/异兽神祇/本草武侠共用）：选词、提示、补位、弹卡、结算参数化
+function isZoneMode() { return ['guocui', 'shanhe', 'shanhai', 'bencao'].includes(state.mode) }
 function pickSeedWords(foundWords) {
   const found = new Set(foundWords)
   const uniq = [...new Set(state.playWords)].filter((w) => !found.has(w) &&
@@ -759,7 +770,7 @@ function onGeoEliminate(word) {
   refillSeededWord(pickGeoWords()[0])
   state.toast = ''; updateGeoHint()
   state.popup = {
-    title: '神州大地 · ' + state.geoProv, main: word, sub: state.geoProv + ' · ' + cat,
+    title: '省区特色 · ' + state.geoProv, main: word, sub: state.geoProv + ' · ' + cat,
     body: '', foot: '已拼 ' + state.done + '/' + state.target + ' 词',
     btn: state.done >= state.target ? '点亮' + state.geoProv : '继续',
     onClose: () => { if (state.done >= state.target) return finishGeo(true); draw() }
@@ -773,11 +784,13 @@ function finishGeo(win) {
   state.screen = 'result'; draw()
 }
 
-// ---------- 国粹专区 / 山河湖海专区（随机分区 -> 直接消） ----------
+// ---------- 专区：国粹 / 山河湖海 / 异兽神祇 / 本草武侠（随机分区 -> 直接消） ----------
 // 全部使用本地专区词库，无网络依赖。
 const ZONE_DEFS = {
   guocui: { title: '国粹专区', data: GUOCUI, winText: '国粹达人', againLabel: '再来一局 · 随机分区' },
-  shanhe: { title: '山河湖海', data: SHANHE, winText: '踏遍山河', againLabel: '再来一局 · 随机类别' }
+  shanhe: { title: '山河湖海', data: SHANHE, winText: '踏遍山河', againLabel: '再来一局 · 随机类别' },
+  shanhai: { title: '异兽神祇', data: SHANHAI, winText: '山海传说', againLabel: '再来一局 · 随机分区' },
+  bencao: { title: '本草武侠', data: BENCAO, winText: '侠骨仁心', againLabel: '再来一局 · 随机分区' }
 }
 function startZone(key) {
   const def = ZONE_DEFS[key]

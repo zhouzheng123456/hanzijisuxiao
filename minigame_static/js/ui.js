@@ -2,14 +2,33 @@
 module.exports = function (C) {
   const { ctx, W, H, COLORS, THEME, state } = C
 
-  const sceneryImg = wx.createImage()
-  const arenaImg = wx.createImage()
-  let sceneryReady = false
-  let arenaReady = false
-  sceneryImg.onload = () => { sceneryReady = true; C.draw() }
-  arenaImg.onload = () => { arenaReady = true; C.draw() }
-  sceneryImg.src = 'assets/xuanzhi-landscape.jpg'
-  arenaImg.src = 'assets/pk-arena.jpg'
+  // 模式背景图映射表：换图/补图只改这里。geo（省区特色）/shanhe（山河湖海）
+  // 暂用宣纸山水图，后续生成专属背景后把对应路径换掉即可。
+  const MODE_BG = {
+    level: 'assets/xuanzhi-landscape.jpg', // 闯关
+    daily: 'assets/xuanzhi-landscape.jpg', // 每日一题
+    pk: 'assets/pk-arena.jpg',             // PK 竞技场
+    atlas: 'assets/history.jpg',           // 历史人物
+    poem: 'assets/poem.jpg',               // 诗词
+    guocui: 'assets/guocui.jpg',           // 国粹专区
+    shanhai: 'assets/shanhai.jpg',         // 异兽神祇
+    geo: 'assets/xuanzhi-landscape.jpg',   // 省区特色（待补专属图）
+    shanhe: 'assets/xuanzhi-landscape.jpg',// 山河湖海（待补专属图）
+    bencao: 'assets/bencao.jpg' // 本草武侠
+  }
+  const bgImgs = {} // src -> {img, ready, failed}，同图只加载一次
+  function bgEntry(src) {
+    if (!bgImgs[src]) {
+      const entry = { img: wx.createImage(), ready: false, failed: false }
+      entry.img.onload = () => { entry.ready = true; C.draw() }
+      entry.img.onerror = () => { entry.failed = true; C.draw() }
+      entry.img.src = src
+      bgImgs[src] = entry
+    }
+    return bgImgs[src]
+  }
+  // 预加载全部模式背景，进玩法屏时不闪白
+  ;[...new Set(Object.values(MODE_BG))].forEach(bgEntry)
 
   function roundRect(x, y, w, h, r) {
     r = Math.max(0, Math.min(r == null ? 18 : r, Math.abs(w) / 2, Math.abs(h) / 2))
@@ -184,12 +203,17 @@ module.exports = function (C) {
     ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, 0, 0, W, H)
   }
 
+  // 铺满背景图（cover 裁切）；未加载/加载失败返回 false，由调用方回退原绘制背景
+  function drawBgImage(src) {
+    const entry = bgEntry(src)
+    if (!entry.ready || entry.failed) return false
+    try { drawCover(entry.img); return true } catch (e) { return false }
+  }
+
   function drawScenery() {
     ctx.fillStyle = linear(0, 0, W, H, '#FFFBF3', '#F7ECDF', true)
     ctx.fillRect(0, 0, W, H)
-    if (sceneryReady) {
-      try { drawCover(sceneryImg) } catch (e) {}
-    }
+    drawBgImage(MODE_BG.level)
     ctx.fillStyle = 'rgba(255,252,246,0.10)'
     ctx.fillRect(0, 0, W, H)
     // 中央阅读区保留宣纸的轻与净，边缘山水仍清晰可见。
@@ -203,16 +227,29 @@ module.exports = function (C) {
     if (state.mode === 'pk') {
       ctx.fillStyle = '#11113F'
       ctx.fillRect(0, 0, W, H)
-      if (arenaReady) { try { drawCover(arenaImg) } catch (e) {} }
+      drawBgImage(MODE_BG.pk)
       ctx.fillStyle = linear(0, 0, W, H * 0.45, 'rgba(7,9,48,0.26)', 'rgba(7,9,48,0)', true)
       ctx.fillRect(0, 0, W, H * 0.45)
       return
     }
-    drawScenery()
+    // 各模式专属背景图铺满；加载失败/未就绪回退宣纸绘制背景
+    const src = MODE_BG[state.mode] || MODE_BG.level
+    if (src !== MODE_BG.level && drawBgImage(src)) {
+      // 叠加轻微米白半透明层，保证标题与字块可读
+      ctx.fillStyle = 'rgba(255,252,246,0.30)'
+      ctx.fillRect(0, 0, W, H)
+      ctx.fillStyle = linear(0, 0, W, H * 0.5, 'rgba(255,252,246,0.22)', 'rgba(255,252,246,0)', true)
+      ctx.fillRect(0, 0, W, H * 0.5)
+    } else {
+      drawScenery()
+      ctx.fillStyle = 'rgba(255,252,246,0.14)'
+      ctx.fillRect(0, 0, W, H)
+    }
     const palettes = {
       atlas: ['rgba(56,170,128,0.07)', '历'], poem: ['rgba(230,162,59,0.055)', '诗'],
-      geo: ['rgba(57,151,125,0.065)', '州'], guocui: ['rgba(230,83,83,0.06)', '粹'],
-      shanhe: ['rgba(75,123,236,0.065)', '川'], daily: ['rgba(141,92,246,0.035)', '日']
+      geo: ['rgba(57,151,125,0.065)', '省'], guocui: ['rgba(230,83,83,0.06)', '粹'],
+      shanhe: ['rgba(75,123,236,0.065)', '川'], daily: ['rgba(141,92,246,0.035)', '日'],
+      shanhai: ['rgba(43,43,51,0.07)', '神'], bencao: ['rgba(31,138,112,0.065)', '侠']
     }
     const p = palettes[state.mode]
     if (p) {

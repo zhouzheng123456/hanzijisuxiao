@@ -55,7 +55,7 @@ module.exports = function (C) {
       found = state.poemFound.map((p) => p.upperLine + '，' + p.lowerLine).slice(0, 2).join('\n')
       primary = '再来一局'; primaryAction = startPoem
     } else if (state.mode === 'geo') {
-      title = r.win ? '点亮' + state.geoProv : '时间到'; subtitle = '神州大地 · 本局拼出 ' + state.geoFound.length + ' 词'
+      title = r.win ? '点亮' + state.geoProv : '时间到'; subtitle = '省区特色 · 本局拼出 ' + state.geoFound.length + ' 词'
       found = state.geoFound.map((x) => x.word).join('、'); primary = '再来一局 · 随机省份'; primaryAction = startGeo
     } else if (isZoneMode()) {
       const z = state.zone

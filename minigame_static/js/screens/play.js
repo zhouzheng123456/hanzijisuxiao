@@ -47,7 +47,7 @@ module.exports = function (C) {
       text((poem.dynasty || '') + ' · ' + (poem.author || ''), W / 2, TOP + 99, 10.5, COLORS.sub)
       return
     } else if (state.mode === 'geo') {
-      title = '神 州 大 地'; sub = state.geoProv + ' · 已拼 ' + state.done + '/' + state.target + ' 词'
+      title = '省 区 特 色'; sub = state.geoProv + ' · 已拼 ' + state.done + '/' + state.target + ' 词'
     } else if (isZoneMode()) {
       title = state.zone.title; sub = state.zone.section + ' · 已拼 ' + state.done + '/' + state.target + ' 词'
     } else {

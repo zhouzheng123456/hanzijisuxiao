@@ -1,12 +1,14 @@
 // 汉字极速消 · 纯前端微信小游戏入口（原生 Canvas，无引擎依赖）
 // 全部关卡、词库、诗词、人物、地理与专区数据均打包在本地，进度与成绩只写本地存储。
 // 模块拆分：js/ui.js 通用绘制 / js/logic.js 玩法逻辑
-//            js/screens/home.js 首页·加载·选关 / play.js 玩法屏 / rank.js 结算·弹卡
+//            js/screens/home.js 首页·加载·关卡 / play.js 玩法屏 / rank.js 结算·弹卡
 // 无后端请求、无微信登录、无用户信息授权。
 const LOCAL_DATA = require('./js/data')
 const GEO = require('./js/geo')
 const GUOCUI = require('./js/guocui')
 const SHANHE = require('./js/shanhe')
+const SHANHAI = require('./js/shanhai')
+const BENCAO = require('./js/bencao')
 const FIGURES = require('./js/figures')
 const DICT = require('./js/dict')
 // 常用词校验词典：闯关/每日/PK 拼出词典内常见词也算正确（棋盘随机字拼出的常用词不再误判）
@@ -66,11 +68,11 @@ const state = {
   toast: '',
   rankRows: [], rankTab: 'ALL', rankLoading: false, rankOffline: false, rankScroll: 0,
   // 消消玩法共用（闯关 / 历史人物）
-  mode: 'level',          // level | atlas | daily | poem | geo | guocui | shanhe | pk
+  mode: 'level',          // level | atlas | daily | poem | geo | guocui | shanhe | shanhai | bencao | pk
   targetQueue: [],        // 闯关/每日/PK 目标词队列，队首字数决定空格子数
   usedWords: new Set(),   // 本局已种入/已消除的词，种词补位避开，防同局重复题
   eliminatedWords: new Set(),
-  geoHintWord: '',        // 神州大地类别提示对应的目标词
+  geoHintWord: '',        // 省区特色类别提示对应的目标词
   playWords: [],          // 当前玩法可拼词（闯关=词库，历史人物=人名）
   playWordSet: new Set(),
   boardSize: 4,
@@ -107,7 +109,7 @@ const state = {
 const LOAD_STAGES = ['正在准备关卡…', '正在装载本地词库…', '正在整理棋盘…', '准备就绪']
 const C = {
   state, ctx, W, H, TOP, COLORS, THEME, AD_UNIT_ID, LOAD_STAGES,
-  GEO, GUOCUI, SHANHE, FIGURES, LOCAL_WORDS, LOCAL_POEMS, DICT_SET, DICT_PREFIX,
+  GEO, GUOCUI, SHANHE, SHANHAI, BENCAO, FIGURES, LOCAL_WORDS, LOCAL_POEMS, DICT_SET, DICT_PREFIX,
   buttons: [] // 当前屏可点区域，draw 时清空重建，各屏绘制时 push
 }
 const ui = require('./js/ui')(C); Object.assign(C, ui)
@@ -165,7 +167,8 @@ function draw() {
   C.buttons.length = 0
   ctx.fillStyle = COLORS.bg
   ctx.fillRect(0, 0, W, H)
-  if (state.screen === 'play' || state.screen === 'result') ui.drawModeBackground()
+  if (state.screen === 'levels') ui.drawLevelsBackground()
+  else if (state.screen === 'play' || state.screen === 'result') ui.drawModeBackground()
   else ui.drawScenery()
   if (state.screen === 'loading') { homeScreen.drawLoading(); return }
   if (state.screen === 'levels') { homeScreen.drawLevels(); return }
