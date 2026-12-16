@@ -1,0 +1,1 @@
+{"dependencies":{"wx-server-sdk":"latest"},"description":"汉字极速消：上报成绩到云开发排行榜","main":"index.js","name":"submitScore","version":"1.0.0"}

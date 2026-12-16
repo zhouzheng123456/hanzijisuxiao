@@ -1,0 +1,1 @@
+{"dependencies":{"wx-server-sdk":"latest"},"description":"汉字极速消：查询云开发排行榜前50","main":"index.js","name":"getRank","version":"1.0.0"}

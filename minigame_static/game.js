@@ -1,8 +1,8 @@
 // 汉字极速消 · 纯前端微信小游戏入口（原生 Canvas，无引擎依赖）
-// 全部关卡、词库、诗词、人物、地理与专区数据均打包在本地，进度与成绩只写本地存储。
+// 全部关卡、词库、诗词、人物、地理与专区数据均打包在本地；排行榜成绩经微信云开发上报/拉取，失败时回退本地记录。
 // 模块拆分：js/ui.js 通用绘制 / js/logic.js 玩法逻辑
 //            js/screens/home.js 首页·加载·关卡 / play.js 玩法屏 / rank.js 结算·弹卡
-// 无后端请求、无微信登录、无用户信息授权。
+// 云开发环境 hanzijisuxiao-zz-d7eiuvxab2f0dbe（部署步骤见 DEPLOY-CLOUD.md）。
 const LOCAL_DATA = require('./js/data')
 const GEO = require('./js/geo')
 const GUOCUI = require('./js/guocui')
@@ -54,6 +54,8 @@ const state = {
   screen: 'loading', // loading | home | levels | play | result | rank
   loadStage: 0, loadPct: 0, loadTick: 0, loadTimer: null, loadDone: false,
   userProfile: null, avatarImg: null, homeToastTimer: null,
+  profileBtn: null, profileBtnRect: null, profileCardRect: null, // 透明授权按钮覆盖玩家卡
+  privacyNeedAuth: null, privacyChecking: false, // 隐私指引同意状态（null=未查）
   levelsToast: '', levelScroll: 0, levelScrollInit: false, // 关卡长地图滚动
   levels: [],
   levelIdx: 0,
@@ -67,7 +69,7 @@ const state = {
   timeLeft: 90,
   timer: null,
   toast: '',
-  rankRows: [], rankTab: 'ALL', rankLoading: false, rankOffline: false, rankScroll: 0,
+  rankRows: [], rankTab: 'ALL', rankLoading: false, rankOffline: false, rankScroll: 0, cloudReady: false,
   // 消消玩法共用（闯关 / 历史人物）
   mode: 'level',          // level | atlas | daily | poem | geo | guocui | shanhe | shanhai | bencao | pk
   targetQueue: [],        // 闯关/每日/PK 目标词队列，队首字数决定空格子数
@@ -115,15 +117,27 @@ const C = {
   buttons: [] // 当前屏可点区域，draw 时清空重建，各屏绘制时 push
 }
 const ui = require('./js/ui')(C); Object.assign(C, ui)
+const profile = require('./js/profile')(C); Object.assign(C, profile)
+// 启动最早注册隐私授权回调：必须在云开发初始化、绘制、boot 及任何隐私接口调用之前，
+// 否则未开启官方隐私弹窗时，真机授权会直接报错且不弹窗。旧基础库无此 API 时静默降级。
+profile.registerPrivacyAuthorizationHandler()
 const logic = require('./js/logic')(C); Object.assign(C, logic)
 const homeScreen = require('./js/screens/home')(C); Object.assign(C, homeScreen)
 const playScreen = require('./js/screens/play')(C); Object.assign(C, playScreen)
 const rankScreen = require('./js/screens/rank')(C); Object.assign(C, rankScreen)
 const { defaultLevels, loadProgress, onTapTile } = logic
-// 纯前端版本使用固定本地玩家身份。
-function loadUserProfile() {
-  state.userProfile = { nickName: '汉字玩家', avatarUrl: '', local: true }
-  state.avatarImg = null
+// 玩家身份：js/profile.js 读本地 storage 里已授权的昵称头像；
+// 未授权时 userProfile 为 null，首页玩家卡显示「点击授权头像昵称」，
+// 透明 UserInfoButton 覆盖玩家卡，点击授权后存 storage 并同步云端 users。
+const loadUserProfile = profile.loadUserProfile
+// 微信云开发初始化（排行榜）：能力检测降级，失败/不支持时走本地成绩榜，不影响游玩。
+function initCloud() {
+  try {
+    if (wx.cloud && wx.cloud.init) {
+      wx.cloud.init({ env: 'hanzijisuxiao-zz-d7eiuvxab2f0dbe', traceUser: true })
+      state.cloudReady = true
+    }
+  } catch (e) { state.cloudReady = false }
 }
 
 // ---------- 启动 ----------
@@ -167,6 +181,7 @@ function boot() {
 // ---------- 绘制分发 ----------
 function draw() {
   C.buttons.length = 0
+  if (state.screen !== 'home') profile.destroyProfileBtn() // 离开首页撤掉透明授权按钮
   ctx.fillStyle = COLORS.bg
   ctx.fillRect(0, 0, W, H)
   if (state.screen === 'levels') { /* 关卡长地图背景由 drawLevels 按滚动偏移平铺绘制 */ }
@@ -259,5 +274,6 @@ wx.onTouchEnd((e) => {
 if (wx.onHide) wx.onHide(() => audio.onHide())
 if (wx.onShow) wx.onShow(() => audio.onShow())
 
+initCloud()
 draw()
 boot()

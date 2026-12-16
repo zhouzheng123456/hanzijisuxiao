@@ -543,11 +543,12 @@ function finishAtlasPlay(win) {
   state.timer = null
   state.atlasPopup = null
   state.result = { win, stars: win ? (state.errors === 0 ? 3 : 2) : 0, used: 90 - state.timeLeft }
+  submitScore('ATLAS', state.done * 100 + state.result.stars * 50, state.result.used)
   state.screen = 'result'
   draw()
 }
 
-// 本地成绩记录：纯前端版本仅写入本机存储，不上传任何服务器。
+// 成绩记录：本地存储一份（离线兜底），同时经云函数 submitScore 上报云开发排行榜。
 const LOCAL_SCORE_KEY = 'localScores'
 function readLocalScores() {
   try {
@@ -566,6 +567,16 @@ function submitScore(mode, score, timeSec) {
   })
   rows.sort((a, b) => (b.score || 0) - (a.score || 0) || (a.timeSec || 999) - (b.timeSec || 999))
   writeLocalScores(rows.slice(0, 50))
+  // 云端上报（fire-and-forget）：失败静默，本地记录仍在，排行榜拉取失败时回退本地。
+  try {
+    if (state.cloudReady && wx.cloud && wx.cloud.callFunction) {
+      const p = wx.cloud.callFunction({
+        name: 'submitScore',
+        data: { mode, score, timeSec, nickname: prof.nickName || prof.nickname || '汉字玩家', avatarUrl: prof.avatarUrl || '' }
+      })
+      if (p && p.catch) p.catch(() => {})
+    }
+  } catch (e) {}
 }
 
 function finishLevel(win) {
@@ -727,6 +738,7 @@ function finishPoem(win) {
   if (win) sfx('win')
   state.finished = true; clearInterval(state.timer); state.timer = null; state.popup = null
   state.result = { win, stars: win ? (state.errors === 0 ? 3 : 2) : 0, used: 120 - state.timeLeft }
+  submitScore('POEM', state.done * 100 + state.result.stars * 50, state.result.used)
   state.screen = 'result'; draw()
 }
 
@@ -809,6 +821,7 @@ function finishGeo(win) {
   if (win) sfx('win')
   state.finished = true; clearInterval(state.timer); state.timer = null; state.popup = null
   state.result = { win, stars: win ? (state.errors === 0 ? 3 : 2) : 0, used: 90 - state.timeLeft }
+  submitScore('GEO', state.done * 100 + state.result.stars * 50, state.result.used)
   state.screen = 'result'; draw()
 }
 
@@ -859,6 +872,7 @@ function finishZone(win) {
   if (win) sfx('win')
   state.finished = true; clearInterval(state.timer); state.timer = null; state.popup = null
   state.result = { win, stars: win ? (state.errors === 0 ? 3 : 2) : 0, used: 90 - state.timeLeft }
+  submitScore(String(state.mode || 'zone').toUpperCase(), state.done * 100 + state.result.stars * 50, state.result.used)
   state.screen = 'result'; draw()
 }
 
@@ -901,21 +915,70 @@ function finishPk(win) {
   state.screen = 'result'; draw()
 }
 
-// ---------- 本地成绩榜（首页入口已隐藏，仅保留内部页面兼容） ----------
+// ---------- 云端排行榜（云函数 getRank；失败/离线回退本地成绩） ----------
 const RANK_TABS = [['ALL', '全部'], ['SPRINT', '闯关'], ['DAILY', '每日'], ['PK', 'PK']]
-function rankAvatar() { return null }
+const rankAvatarCache = {}
+function rankAvatar(url) {
+  if (!url) return null
+  if (rankAvatarCache[url]) return rankAvatarCache[url].img || null
+  const entry = { img: null }
+  rankAvatarCache[url] = entry
+  try {
+    if (wx.createImage) {
+      const img = wx.createImage()
+      img.onload = () => { entry.img = img; if (state.screen === 'rank') draw() }
+      img.onerror = () => {}
+      img.src = url
+    }
+  } catch (e) {}
+  return null
+}
+function localRankRows(tabKey) {
+  return readLocalScores()
+    .filter((r) => tabKey === 'ALL' || r.mode === tabKey)
+    .sort((a, b) => (b.score || 0) - (a.score || 0) || (a.timeSec || 999) - (b.timeSec || 999))
+    .map((r) => Object.assign({}, r, { mine: true }))
+}
 function loadRank(tab) {
   state.screen = 'rank'
   if (tab) state.rankTab = tab
   const tabKey = state.rankTab
-  state.rankRows = readLocalScores()
-    .filter((r) => tabKey === 'ALL' || r.mode === tabKey)
-    .sort((a, b) => (b.score || 0) - (a.score || 0) || (a.timeSec || 999) - (b.timeSec || 999))
-    .map((r) => Object.assign({}, r, { mine: true }))
-  state.rankLoading = false
-  state.rankOffline = false
   state.rankScroll = 0
+  state.rankOffline = false
+  if (!(state.cloudReady && wx.cloud && wx.cloud.callFunction)) {
+    state.rankRows = localRankRows(tabKey)
+    state.rankLoading = false
+    state.rankOffline = true // 云开发不可用：展示本地成绩并提示
+    draw()
+    return
+  }
+  state.rankLoading = true
+  state.rankRows = []
   draw()
+  let settled = false
+  const fail = () => {
+    if (settled || state.rankTab !== tabKey || state.screen !== 'rank') return
+    settled = true
+    state.rankRows = localRankRows(tabKey)
+    state.rankLoading = false
+    state.rankOffline = true
+    draw()
+  }
+  try {
+    const p = wx.cloud.callFunction({ name: 'getRank', data: { mode: tabKey } })
+    if (p && p.then) {
+      p.then((res) => {
+        if (settled || state.rankTab !== tabKey || state.screen !== 'rank') return
+        const list = res && res.result && Array.isArray(res.result.list) ? res.result.list : null
+        if (!list) return fail()
+        settled = true
+        state.rankRows = list
+        state.rankLoading = false
+        state.rankOffline = false
+        draw()
+      }).catch(fail)
+    } else fail()
+  } catch (e) { fail() }
 }
 function isMyRankRow(row) {
   if (!row) return false

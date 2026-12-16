@@ -111,7 +111,9 @@ module.exports = function (C) {
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke(); ctx.lineWidth = 1
   }
   function rankDate(row) {
-    const d = (row.createdAt || '').slice(5, 10)
+    const raw = row.createdAt
+    const d = typeof raw === 'string' ? raw.slice(5, 10)
+      : (raw && raw.$date) ? new Date(raw.$date).toISOString().slice(5, 10) : ''
     return d ? d.replace('-', '月') + '日' : ''
   }
 
@@ -141,8 +143,8 @@ module.exports = function (C) {
       text('加载中…', W / 2, listTop + 90, 14, COLORS.sub)
     } else if (!rows.length) {
       icon('trophy', W / 2, listTop + 70, 46, '#D9B46A')
-      textB('虚位以待', W / 2, listTop + 120, 23, COLORS.gold)
-      text('还没有成绩记录，去闯一关拿下榜首吧', W / 2, listTop + 156, 11.5, COLORS.sub)
+      textB(state.rankOffline ? '暂时连不上排行榜' : '虚位以待', W / 2, listTop + 120, 23, COLORS.gold)
+      text(state.rankOffline ? '网络或云服务不可用，稍后再来看看' : '还没有成绩记录，去闯一关拿下榜首吧', W / 2, listTop + 156, 11.5, COLORS.sub)
     } else {
       const contentTop = listTop
       const podiumH = 164, order = [1, 0, 2].filter((i) => i < rows.length)
@@ -183,6 +185,7 @@ module.exports = function (C) {
       if (maxScroll > 0) text('上下滑动查看更多', W / 2, listBottom - 2, 9.5, COLORS.sub)
     }
 
+    if (state.rankOffline && rows.length) text('云端排行榜暂时不可用 · 以下为本地成绩', W / 2, listBottom - 2, 9.5, COLORS.sub)
     card(22, myBarY, W - 44, myBarH, 20)
     ctx.strokeStyle = 'rgba(141,92,246,0.40)'; roundRect(22, myBarY, W - 44, myBarH, 20); ctx.stroke()
     const prof = state.userProfile || {}

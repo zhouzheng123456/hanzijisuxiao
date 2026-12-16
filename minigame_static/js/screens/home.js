@@ -12,6 +12,7 @@ module.exports = function (C) {
   const startPk = (...a) => C.startPk(...a)
   const rankOf = (...a) => C.rankOf(...a)
   const todayStr = (...a) => C.todayStr(...a)
+  const loadRank = (...a) => C.loadRank(...a)
 
   const DAILY_POEMS = ['春江潮水连海平', '海上生明月', '山重水复疑无路', '欲穷千里目', '落霞与孤鹜齐飞', '明月松间照', '大漠孤烟直', '长河落日圆', '会当凌绝顶', '不畏浮云遮望眼', '春风又绿江南岸', '小荷才露尖尖角', '接天莲叶无穷碧', '映日荷花别样红', '停车坐爱枫林晚', '霜叶红于二月花', '千山鸟飞绝', '万径人踪灭', '孤舟蓑笠翁', '独钓寒江雪', '日照香炉生紫烟', '飞流直下三千尺', '两岸猿声啼不住', '轻舟已过万重山']
 
@@ -71,6 +72,13 @@ module.exports = function (C) {
     textB('玩法', gpx + gpw / 2, gpy + gph / 2 + 0.5, 11.5, COLORS.purple)
     buttons.push({ x: gpx - 4, y: gpy - 4, w: gpw + 8, h: gph + 8, action: () => { if (C.openGuide) C.openGuide() } })
 
+    // 「排行榜」入口（玩法胶囊旁，云开发排行榜）：不占用八宫格布局
+    const rpx = gpx + gpw + 8, rpw = 64
+    pill(rpx, gpy, rpw, gph)
+    icon('trophy', rpx + 15, gpy + gph / 2, 13, '#D99A2B')
+    textB('排行榜', rpx + rpw / 2 + 7, gpy + gph / 2 + 0.5, 11.5, COLORS.purple)
+    buttons.push({ x: rpx - 4, y: gpy - 4, w: rpw + 8, h: gph + 8, action: () => loadRank('ALL') })
+
     // 玩家身份卡：头像、等级、段位与成就入口。
     const ph = 66 * u
     state.profileCardRect = { x: mx, y, w: mw, h: ph }
@@ -87,7 +95,8 @@ module.exports = function (C) {
     }
     ctx.strokeStyle = 'rgba(141,92,246,0.55)'; ctx.lineWidth = 1.5
     ctx.beginPath(); ctx.arc(acx, acy, ar + 1, 0, Math.PI * 2); ctx.stroke(); ctx.lineWidth = 1
-    const nick = prof && prof.nickName ? prof.nickName : '汉字玩家'
+    const needAuth = !C.needsProfileAuth || C.needsProfileAuth()
+    const nick = needAuth ? '点击授权头像昵称' : (prof && prof.nickName ? prof.nickName : '汉字玩家')
     textB(fitText(nick, 126, 14), mx + 64, y + ph * 0.34, 14, COLORS.navy, 'left')
     const rank = rankOf(totalStars)
     ctx.fillStyle = '#FFF0D2'; roundRect(mx + 64, y + ph * 0.61, 55, 18, 9); ctx.fill()
@@ -98,6 +107,8 @@ module.exports = function (C) {
     icon('star', mx + mw - 42, y + ph * 0.34, 14, COLORS.gold)
     textB(String(totalStars), mx + mw - 14, y + ph * 0.34, 14, COLORS.ink, 'right')
     text('成就  ›', mx + mw - 14, y + ph * 0.73, 10, COLORS.sub, 'right')
+    // 玩家卡点击兜底：隐私未同意时走 requirePrivacyAuthorize；原生透明按钮可用时由它接管点击
+    if (needAuth) buttons.push({ x: mx, y, w: mw, h: ph, action: () => { if (C.authorizeUser) C.authorizeUser() } })
 
     const titleY = y + ph + 44 * u
     brandTitle(titleY, 39 * u)
@@ -174,7 +185,7 @@ module.exports = function (C) {
       buttons.push({ x, y: cy, w: gw, h: gh, action: c.action })
     })
 
-    // 纯前端版本不展示排行榜与分享好友入口，八入口铺满内容区。
+    // 排行榜入口在顶部胶囊区，八入口铺满内容区。
 
     if (state.homeToast) {
       const tw = Math.min(W - 32, Math.max(220, state.homeToast.length * 13 + 32))
@@ -183,6 +194,8 @@ module.exports = function (C) {
     }
     text('版本号：1.0.0  ·  祝您游戏愉快！', W / 2, H - 24, 9, '#9B94A5')
     if (state.showGuide && C.drawGuideOverlay) C.drawGuideOverlay()
+    // 未授权时创建透明授权按钮覆盖玩家卡（已授权/手动昵称后自动撤掉，不重复弹）
+    if (C.ensureProfileButton) C.ensureProfileButton()
   }
 
   function drawLoading() {

@@ -34,5 +34,6 @@
   "condition": {},
   "simulatorPluginLibVersion": {},
   "isGameTourist": false,
-  "editorSetting": {}
+  "editorSetting": {},
+  "cloudfunctionRoot": "cloudfunctions/"
 }

@@ -1,0 +1,1 @@
+{"dependencies":{"wx-server-sdk":"latest"},"description":"汉字极速消：授权后同步昵称头像到云开发 users 集合","main":"index.js","name":"saveProfile","version":"1.0.0"}
