@@ -58,10 +58,10 @@ const state = {
   wordSet: new Set(),
   tiles: [],        // {ch, x, y, size, gone}
   sel: [],          // 已选 tile 下标
-  target: 4,
+  target: 3,
   done: 0,
   errors: 0,
-  timeLeft: 90,
+  timeLeft: 120,
   timer: null,
   toast: '',
   rankRows: [], rankTab: 'ALL', rankLoading: false, rankOffline: false, rankScroll: 0, cloudReady: false,
@@ -94,8 +94,8 @@ const state = {
   inputLock: false,   // 判错反馈期间锁定点选
   wrongFlash: false,  // 空格子红闪
   toastRed: false,
-  // 辅助道具：提示/洗牌/加时，每局每种免费 1 次，超出看激励视频获得
-  props: { hint: 1, shuffle: 1, time: 1 },
+  // 辅助道具：提示每局免费 2 次，洗牌/加时各免费 1 次，超出看激励视频获得
+  props: { hint: 2, shuffle: 1, time: 1 },
   hintTiles: [],      // 提示高亮的字块下标
   hintTimer: null,
   propConfirm: null,  // 看广告确认框 {type}（暂停计时）

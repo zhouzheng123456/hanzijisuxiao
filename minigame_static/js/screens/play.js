@@ -40,9 +40,9 @@ module.exports = function (C) {
   function totalTime() {
     if (state.mode === 'level') {
       const lv = state.levels[state.levelIdx]
-      return lv ? lv.timeLimitSec : 90
+      return lv ? lv.timeLimitSec : 120
     }
-    return (state.mode === 'poem' || state.mode === 'pk') ? 120 : 90
+    return state.mode === 'poem' ? 150 : 120 // 诗词150秒，其余模式120秒（PK亦120）
   }
   // 大号倒计时胶囊 + 剩余时间进度条；最后 10 秒变红闪烁 + 心跳缩放
   function countdownCapsule(cy) {
@@ -199,7 +199,8 @@ module.exports = function (C) {
         ctx.fillStyle = 'rgba(255,255,255,0.48)'
         roundRect(t.x + 5, t.y + 4, t.size - 10, Math.max(5, t.size * 0.10), tr / 2); ctx.fill()
       }
-      serifB(t.ch, t.x + t.size / 2, t.y + t.size / 2 + 1, Math.min(34, t.size * 0.52), selected ? '#FFFFFF' : '#29263F')
+      // 字号随字块放大：3x3 大字块（>90px）字号上限放宽到 48，其余保持 34 不变
+      serifB(t.ch, t.x + t.size / 2, t.y + t.size / 2 + 1, Math.min(t.size > 90 ? 48 : 34, t.size * 0.52), selected ? '#FFFFFF' : '#29263F')
     })
   }
 
@@ -224,7 +225,7 @@ module.exports = function (C) {
       ctx.fillStyle = hg; roundRect(x, y, propW, propH, 17); ctx.fill()
       icon({ hint: 'bulb', shuffle: 'shuffle', time: 'hourglass' }[def.type], x + propW / 2, y + 19, 19, '#FFFFFF')
       textB(def.label, x + propW / 2, y + 43, 12, '#FFFFFF')
-      const badge = free ? '免费1' : '看视频', bw = 38, bx = x + propW - bw + 5, by2 = y - 8
+      const badge = free ? '免费' + state.props[def.type] : '看视频', bw = 38, bx = x + propW - bw + 5, by2 = y - 8
       ctx.fillStyle = free ? '#E65353' : '#656273'; roundRect(bx, by2, bw, 17, 8.5); ctx.fill()
       ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 1.2; roundRect(bx, by2, bw, 17, 8.5); ctx.stroke(); ctx.lineWidth = 1
       text(badge, bx + bw / 2, by2 + 9, 9, '#FFFFFF')
