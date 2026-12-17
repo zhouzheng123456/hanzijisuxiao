@@ -14,12 +14,12 @@ module.exports = function (C) {
   // 必须先注册 wx.onNeedPrivacyAuthorization，否则真机会直接报
   // “please go to mp open official popup or use wx.onNeedPrivacyAuthorization...”。
   // 这里弹自定义同意框，并把用户选择 resolve 回微信；同一时间只弹一个框，
-  // 并发触发的 resolve 会合并处理，避免与 requirePrivacyAuthorize 流程重复弹窗。
+  // 并发触发的 resolve 会合并处理，避免重复弹窗。一次点击全流程：透明按钮点击 ->
+  // 微信触发本回调弹隐私同意框 -> 同意后微信自动继续头像昵称授权，无需再点第二次。
   function settlePrivacyAuthorization(agreed) {
     const resolvers = privacyResolvers
     privacyResolvers = []
     privacyPromptOpen = false
-    if (agreed) state.privacyNeedAuth = false
     resolvers.forEach((resolve) => {
       try {
         resolve(agreed ? { event: 'agree', buttonId: 'agree' } : { event: 'disagree' })
@@ -99,10 +99,7 @@ function authErrText(res) {
 function handleAuthFail(res) {
   const err = authErrText(res)
   try { console.warn('[auth] userInfo fail:', res) } catch (e) {}
-  if (/privacy/i.test(err)) { // 隐私未同意：撤掉原生按钮，下次点击先走隐私同意流程
-    state.privacyNeedAuth = true
-    destroyProfileBtn()
-  }
+  // 隐私未同意/授权被拒：保留透明按钮，下次点击仍是一次点击全流程重试
   showHomeToast('授权失败：' + err, 4000)
   if (typeof wx.showModal === 'function') {
     try {
@@ -137,25 +134,6 @@ function promptManualNickname() {
       fail: (e) => showHomeToast('设置失败：' + authErrText(e), 4000)
     })
   } catch (e) { showHomeToast('当前环境不支持手动设置') }
-}
-// 隐私授权检查：未同意《用户隐私保护指引》时，UserInfoButton 点击会被微信直接拦截
-// 回调失败且不弹窗。先 getPrivacySetting 查 needAuthorization，需要时不创建原生按钮，
-// 改由 canvas 点击触发 requirePrivacyAuthorize 弹隐私同意框，同意后再创建授权按钮。
-function checkPrivacySetting(cb) {
-  if (state.privacyNeedAuth != null) { cb(state.privacyNeedAuth); return }
-  if (typeof wx.getPrivacySetting !== 'function') { state.privacyNeedAuth = false; cb(false); return }
-  if (state.privacyChecking) return
-  state.privacyChecking = true
-  try {
-    wx.getPrivacySetting({
-      success: (res) => {
-        state.privacyChecking = false
-        state.privacyNeedAuth = !!(res && res.needAuthorization)
-        cb(state.privacyNeedAuth)
-      },
-      fail: () => { state.privacyChecking = false; state.privacyNeedAuth = false; cb(false) }
-    })
-  } catch (e) { state.privacyChecking = false; state.privacyNeedAuth = false; cb(false) }
 }
 function showHomeToast(msg, ms) {
   state.homeToast = msg
@@ -203,11 +181,8 @@ function destroyProfileBtn() {
 function ensureProfileButton() {
   if (state.screen !== 'home' || !needsProfileAuth()) { destroyProfileBtn(); return }
   if (typeof wx.createUserInfoButton !== 'function') return // 无此能力时走 canvas 点击兜底
-  if (state.privacyNeedAuth == null) { // 先查隐私状态，查完再决定是否创建（不自动弹隐私框）
-    checkPrivacySetting(() => { if (state.screen === 'home') draw() })
-    return
-  }
-  if (state.privacyNeedAuth) { destroyProfileBtn(); return } // 待同意隐私：点击走 canvas -> requirePrivacyAuthorize
+  // 不预查隐私状态、直接建按钮：点击时微信先触发 onNeedPrivacyAuthorization
+  // 弹隐私同意框，同意后自动继续头像昵称授权，全程一次点击。
   const r = state.profileCardRect || { x: 30, y: TOP + 40, w: W - 60, h: 62 }
   const prev = state.profileBtnRect
   if (state.profileBtn && prev && prev.x === r.x && prev.y === r.y && prev.w === r.w && prev.h === r.h) return
@@ -233,22 +208,7 @@ function ensureProfileButton() {
 // canvas 玩家卡点击兜底：仅当 UserInfoButton 不可用时才轮到这里，getUserProfile 降为最后兜底
 function authorizeUser() {
   if (!needsProfileAuth() || privacyPromptOpen) return
-  // 隐私未同意：先弹《用户隐私保护指引》同意框，同意后再创建授权按钮让用户点一次。
-  // requirePrivacyAuthorize 会触发上面注册的 onNeedPrivacyAuthorization 自定义弹窗；
-  // privacyPromptOpen 守卫保证不会重复调用、重复弹窗。
-  if (state.privacyNeedAuth && typeof wx.requirePrivacyAuthorize === 'function') {
-    try {
-      wx.requirePrivacyAuthorize({
-        success: () => {
-          state.privacyNeedAuth = false
-          showHomeToast('已同意隐私指引，请再点玩家卡授权', 3500)
-          if (state.screen === 'home') draw() // draw 内 ensureProfileButton 创建原生按钮
-        },
-        fail: (e) => handleAuthFail(e)
-      })
-      return
-    } catch (e) { handleAuthFail(e); return }
-  }
+  // canvas 兜底同样一次点击：getUserProfile 会触发隐私同意框，同意后自动继续授权。
   if (typeof wx.createUserInfoButton === 'function') { ensureProfileButton(); return }
   if (typeof wx.getUserProfile === 'function') {
     try {

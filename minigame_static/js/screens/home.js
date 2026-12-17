@@ -107,7 +107,7 @@ module.exports = function (C) {
     icon('star', mx + mw - 42, y + ph * 0.34, 14, COLORS.gold)
     textB(String(totalStars), mx + mw - 14, y + ph * 0.34, 14, COLORS.ink, 'right')
     text('成就  ›', mx + mw - 14, y + ph * 0.73, 10, COLORS.sub, 'right')
-    // 玩家卡点击兜底：隐私未同意时走 requirePrivacyAuthorize；原生透明按钮可用时由它接管点击
+    // 玩家卡点击兜底：原生透明按钮可用时由它接管点击（一次点击完成隐私同意+授权）
     if (needAuth) buttons.push({ x: mx, y, w: mw, h: ph, action: () => { if (C.authorizeUser) C.authorizeUser() } })
 
     const titleY = y + ph + 44 * u

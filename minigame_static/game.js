@@ -51,7 +51,6 @@ const state = {
   loadStage: 0, loadPct: 0, loadTick: 0, loadTimer: null, loadDone: false,
   userProfile: null, avatarImg: null, homeToastTimer: null,
   profileBtn: null, profileBtnRect: null, profileCardRect: null, // 透明授权按钮覆盖玩家卡
-  privacyNeedAuth: null, privacyChecking: false, // 隐私指引同意状态（null=未查）
   levelsToast: '', levelScroll: 0, levelScrollInit: false, // 关卡长地图滚动
   levels: [],
   levelIdx: 0,
@@ -250,6 +249,9 @@ wx.onTouchMove((e) => {
   rankTouchY = y
 })
 wx.onTouchEnd((e) => {
+  // touchEnd 也尝试解锁音频：首次触摸落在原生授权按钮等场景时 touchStart 可能不触发，
+  // 且 BGM 若此前 play 被吞/报错，每次触摸都会在 audio.unlock 内重试
+  if (!state.adPlaying) audio.unlock()
   rankTouchY = null
   if (state.screen === 'levels' && levelsTouch) {
     const t = levelsTouch
