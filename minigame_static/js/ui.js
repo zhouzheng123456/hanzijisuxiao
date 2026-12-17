@@ -2,8 +2,7 @@
 module.exports = function (C) {
   const { ctx, W, H, TOP, COLORS, THEME, state, buttons } = C
 
-  // 模式背景图映射表：换图/补图只改这里。geo（省区特色）/shanhe（山河湖海）
-  // 暂用宣纸山水图，后续生成专属背景后把对应路径换掉即可。
+  // 模式背景图映射表：换图/补图只改这里。各模式均已配专属背景图。
   const MODE_BG = {
     level: 'assets/xuanzhi-landscape.jpg', // 闯关
     daily: 'assets/xuanzhi-landscape.jpg', // 每日一题
@@ -12,8 +11,8 @@ module.exports = function (C) {
     poem: 'assets/poem.jpg',               // 诗词
     guocui: 'assets/guocui.jpg',           // 国粹专区
     shanhai: 'assets/shanhai.jpg',         // 异兽神祇
-    geo: 'assets/xuanzhi-landscape.jpg',   // 省区特色（待补专属图）
-    shanhe: 'assets/xuanzhi-landscape.jpg',// 山河湖海（待补专属图）
+    geo: 'assets/geo.jpg',                 // 省区特色
+    shanhe: 'assets/shanhe.jpg',           // 山河湖海
     bencao: 'assets/bencao.jpg', // 本草武侠
     levels: 'assets/level-map.jpg' // 关卡地图
   }

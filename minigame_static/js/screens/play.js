@@ -208,7 +208,7 @@ module.exports = function (C) {
     buttons.push({ ...button('‹ 返回', 16, by, 78, 46, false), action: () => {
       clearInterval(state.timer); state.timer = null; state.atlasPopup = null; state.popup = null
       clearTimeout(state.pkTimer); state.pkTimer = null
-      state.propConfirm = null; state.adPlaying = false
+      state.propConfirm = null; state.adPlaying = false; state.adSimulated = false
       state.screen = 'home'; draw()
     } })
     const propGap = 7, propW = (W - 124 - propGap * 2) / 3, propH = 58
@@ -247,7 +247,7 @@ module.exports = function (C) {
     }
     if (state.adPlaying) {
       ctx.fillStyle = 'rgba(24,21,52,0.60)'; ctx.fillRect(0, 0, W, H)
-      text('广告模拟播放中…', W / 2, H / 2, 16, '#FFFFFF')
+      text(state.adSimulated ? '广告模拟播放中…' : '广告播放中…', W / 2, H / 2, 16, '#FFFFFF')
     }
     if (state.atlasPopup) drawUnlockPopup(state.atlasPopup)
     if (state.popup) drawCardPopup(state.popup)

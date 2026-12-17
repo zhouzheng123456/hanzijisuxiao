@@ -32,10 +32,6 @@ canvas.width = W * dpr
 canvas.height = H * dpr
 ctx.scale(dpr, dpr)
 
-// 激励视频广告位 ID：上线前在微信公众平台开通流量主后，把真实 adUnitId 填到这里。
-// 为空时走模拟播放（开发者工具/未开通流量主时也能完整体验道具流程）。
-const AD_UNIT_ID = ''
-
 // 新中式国风 + 现代休闲游戏 UI：米黄宣纸底 + 紫蓝/朱红/金强调
 const COLORS = {
   bg: '#FBF3E8', card: '#FFFEFC', ink: '#29263F', sub: '#918BA3',
@@ -105,6 +101,7 @@ const state = {
   hintTimer: null,
   propConfirm: null,  // 看广告确认框 {type}（暂停计时）
   adPlaying: false,   // 广告播放/模拟中（暂停计时与点选）
+  adSimulated: false, // 当前是否为无广告位/API 不支持时的开发模拟播放
   showGuide: false    // 新手引导卡（首次进玩法屏弹出，暂停计时；首页「玩法」可重看）
 }
 
@@ -112,7 +109,7 @@ const state = {
 // ---------- 共享 context 与模块装配 ----------
 const LOAD_STAGES = ['正在准备关卡…', '正在装载本地词库…', '正在整理棋盘…', '准备就绪']
 const C = {
-  state, ctx, W, H, TOP, COLORS, THEME, AD_UNIT_ID, LOAD_STAGES,
+  state, ctx, W, H, TOP, COLORS, THEME, LOAD_STAGES,
   GEO, GUOCUI, SHANHE, SHANHAI, BENCAO, FIGURES, LOCAL_WORDS, LOCAL_POEMS, DICT_SET, DICT_PREFIX, audio,
   buttons: [] // 当前屏可点区域，draw 时清空重建，各屏绘制时 push
 }
@@ -199,6 +196,8 @@ C.draw = draw // 供各模块晚绑定调用
 // ---------- 触摸 ----------
 let levelsTouch = null // 关卡地图拖动状态 {x,y,lastY,lastT,vel,moved}
 wx.onTouchStart((e) => {
+  // 广告播放/模拟期间不响应下层按钮和字块，也不要提前恢复背景音乐。
+  if (state.adPlaying) return
   audio.unlock() // 首次触摸后启动背景音乐
   const t = e.touches[0]
   const x = t.clientX, y = t.clientY

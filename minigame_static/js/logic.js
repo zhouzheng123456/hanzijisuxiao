@@ -1,7 +1,10 @@
 // 玩法逻辑：种词/判定/道具/各模式 start-finish/进度/排行榜数据
 // 由 game.js 拆分而来：工厂函数接收共享 context（C），跨模块调用经 C 晚绑定，避免循环依赖。
+const ad = require('./ad')
+
 module.exports = function (C) {
-  const { state, W, H, TOP, GEO, GUOCUI, SHANHE, SHANHAI, BENCAO, FIGURES, LOCAL_POEMS, DICT_SET, DICT_PREFIX, AD_UNIT_ID } = C
+  const { state, W, H, TOP, GEO, GUOCUI, SHANHE, SHANHAI, BENCAO, FIGURES, LOCAL_POEMS, DICT_SET, DICT_PREFIX } = C
+  let adRequestSeq = 0 // 区分不同对局的广告请求，旧请求完成时不得给新局发奖
   const draw = (...a) => C.draw(...a)
   const sfx = (name) => { try { if (C.audio && C.audio[name]) C.audio[name]() } catch (e) {} }
 function shuffle(a) {
@@ -83,6 +86,8 @@ function resetPlayState() {
   clearInterval(state.hintTimer); state.hintTimer = null
   state.propConfirm = null
   state.adPlaying = false
+  state.adSimulated = false
+  adRequestSeq++ // 新局开始后，上一局未完成的广告请求自动失效
 }
 
 function startTimer(onTimeout) {
@@ -439,28 +444,50 @@ function useProp(type) {
     draw()
   }
 }
-// 激励视频：AD_UNIT_ID 为空或广告拉取失败时模拟播放 2 秒后发放；填真实 ID 后走微信广告，完整看完才发放
+// 激励视频：js/ad.js 顶部 AD_UNIT_ID 为空或 API 不支持时模拟播放 2 秒后发放；
+// 填真实广告位 ID 后走微信激励视频，完整看完才发放，中途关闭/加载失败不发放。
+// state.adPlaying 会暂停主倒计时与 PK 对手进度；播放期间同时暂停背景音乐。
 function grantPropByAd(type) {
+  if (state.screen !== 'play' || state.finished || state.adPlaying) return
+  if (!PROP_DEFS.some((d) => d.type === type)) return
+  if (type === 'hint' && !findHintTiles().length) {
+    state.propConfirm = null
+    propToast('暂无可提示的字块')
+    draw()
+    return
+  }
+
+  const requestSeq = ++adRequestSeq
   state.propConfirm = null
   state.adPlaying = true
+  state.adSimulated = false
+  try { if (C.audio && C.audio.onHide) C.audio.onHide() } catch (e) {}
   draw()
+
   const finish = (ok) => {
+    // 对局已重置时，旧广告结果不发奖，也不覆盖新局的广告状态。
+    if (requestSeq !== adRequestSeq) {
+      if (!state.adPlaying) {
+        try { if (C.audio && C.audio.onShow) C.audio.onShow() } catch (e) {}
+      }
+      return
+    }
     state.adPlaying = false
+    state.adSimulated = false
+    try { if (C.audio && C.audio.onShow) C.audio.onShow() } catch (e) {}
+    if (state.screen !== 'play' || state.finished) { draw(); return }
     if (ok) executeProp(type)
-    else { propToast('未完整观看，未获得道具'); draw() }
+    else { propToast('广告未完整播放，未获得道具'); draw() }
   }
-  const simulate = () => {
-    propToast('广告模拟播放中…')
-    draw()
-    setTimeout(() => finish(true), 2000)
-  }
-  if (!AD_UNIT_ID || typeof wx.createRewardedVideoAd !== 'function') return simulate()
-  try {
-    const ad = wx.createRewardedVideoAd({ adUnitId: AD_UNIT_ID })
-    ad.onClose((res) => finish(!res || res.isEnded))
-    ad.onError(() => simulate())
-    ad.show().catch(() => ad.load().then(() => ad.show()).catch(simulate))
-  } catch (e) { simulate() }
+
+  ad.showRewardedAd({
+    onSimulate: () => {
+      if (requestSeq !== adRequestSeq) return
+      state.adSimulated = true
+      propToast('广告模拟播放中…')
+      draw()
+    }
+  }).then(finish).catch(() => finish(false))
 }
 
 function onTapTile(i) {
